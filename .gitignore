@@ -1,0 +1,19 @@
+# Android & Gradle
+*.apk
+*.aab
+*.ap_
+*.dex
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+.DS_Store
+
+# Node.js preview server
+node_modules/
+bun.lock
