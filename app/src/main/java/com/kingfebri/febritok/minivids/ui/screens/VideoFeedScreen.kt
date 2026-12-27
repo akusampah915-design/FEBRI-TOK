@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -102,6 +103,7 @@ fun VideoFeedScreen(
     onToggleSaveOffline: (VideoItem) -> Unit,
     onToggleMute: () -> Unit,
     onRefresh: () -> Unit,
+    onPickLocalVideos: () -> Unit,
     onOpenSettings: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -115,6 +117,7 @@ fun VideoFeedScreen(
             isLoading = uiState.isLoading,
             isOffline = !uiState.isOnline,
             onRefresh = onRefresh,
+            onPickLocalVideos = onPickLocalVideos,
             onOpenSettings = onOpenSettings,
             modifier = modifier
         )
@@ -127,7 +130,6 @@ fun VideoFeedScreen(
     var infoDialogVideo by remember { mutableStateOf<VideoItem?>(null) }
     var playbackProgress by remember { mutableFloatStateOf(0f) }
 
-    // Jump to requested page (e.g., tapped from Offline or Favorit tab)
     LaunchedEffect(uiState.targetPageIndex, videos.size) {
         val target = uiState.targetPageIndex
         if (target != null && target in videos.indices) {
@@ -136,7 +138,6 @@ fun VideoFeedScreen(
         }
     }
 
-    // Play only the settled active video using the single ExoPlayer instance
     LaunchedEffect(pagerState.settledPage, videos) {
         val index = pagerState.settledPage.coerceIn(0, videos.lastIndex)
         val current = videos[index]
@@ -145,7 +146,6 @@ fun VideoFeedScreen(
         onPageActive(current, next)
     }
 
-    // Poll thin progress bar smoothly while playing
     LaunchedEffect(exoPlayer, uiState.isPlaying) {
         while (true) {
             val duration = exoPlayer.duration
@@ -159,7 +159,6 @@ fun VideoFeedScreen(
         }
     }
 
-    // Auto-hide transient play indicator
     LaunchedEffect(showTapIndicator, lastTapWasPlay) {
         if (showTapIndicator && lastTapWasPlay) {
             delay(700)
@@ -174,14 +173,14 @@ fun VideoFeedScreen(
     ) {
         VerticalPager(
             state = pagerState,
-            beyondViewportPageCount = 0, // Keep RAM ultra light on vivo Y18
+            beyondViewportPageCount = 0, // Light RAM usage for vivo Y18
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val video = videos[page]
             val isActivePage = page == pagerState.settledPage
             val isLiked = video.id in uiState.likedIds
-            val isCached = video.videoUrl in uiState.cachedVideoUrls
-            val isSaved = video.id in uiState.savedOfflineIds
+            val isCached = video.isLocal || video.videoUrl in uiState.cachedVideoUrls
+            val isSaved = video.isLocal || video.id in uiState.savedOfflineIds
             val cacheProgress = uiState.cachingProgress[video.id]
 
             Box(
@@ -199,7 +198,6 @@ fun VideoFeedScreen(
                         }
                     }
             ) {
-                // Attach single PlayerView surface ONLY on the active settled page
                 if (isActivePage) {
                     AndroidView(
                         factory = { ctx ->
@@ -221,7 +219,6 @@ fun VideoFeedScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    // Clean lightweight dark placeholder for off-screen pages
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -241,7 +238,6 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // Bottom gradient scrim for crisp caption & action readability
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,7 +250,6 @@ fun VideoFeedScreen(
                         )
                 )
 
-                // Top subtle gradient scrim for KING FEBRI watermark readability
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +262,7 @@ fun VideoFeedScreen(
                         )
                 )
 
-                // Watermark "KING FEBRI" in safe top-left corner (semi-transparent, non-intrusive)
+                // Watermark "KING FEBRI" in safe top-left corner
                 Text(
                     text = stringResource(R.string.watermark_text),
                     style = TextStyle(
@@ -287,7 +282,7 @@ fun VideoFeedScreen(
                         .padding(start = 16.dp, top = 14.dp)
                 )
 
-                // Compact top-right offline indicator / refresh trigger
+                // Top-right compact offline indicator + quick local video picker + refresh
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -322,6 +317,21 @@ fun VideoFeedScreen(
                     }
 
                     IconButton(
+                        onClick = onPickLocalVideos,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Pilih Video HP",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
                         onClick = onRefresh,
                         modifier = Modifier
                             .size(34.dp)
@@ -345,7 +355,6 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // Buffering spinner or playback error card
                 if (isActivePage && uiState.playbackError != null) {
                     Column(
                         modifier = Modifier
@@ -378,7 +387,6 @@ fun VideoFeedScreen(
                     )
                 }
 
-                // Brief Play/Pause tap indicator at center
                 AnimatedVisibility(
                     visible = isActivePage && showTapIndicator && uiState.playbackError == null,
                     enter = fadeIn(),
@@ -401,7 +409,7 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // Bottom-left creator, caption/title, and tag overlay
+                // Bottom-left creator, caption, tag overlay
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -465,14 +473,14 @@ fun VideoFeedScreen(
                                     .padding(horizontal = 7.dp, vertical = 3.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Bookmark,
+                                    imageVector = if (video.isLocal) Icons.Rounded.FolderOpen else Icons.Rounded.Bookmark,
                                     contentDescription = null,
                                     tint = MiniVidsColors.AccentCyan,
                                     modifier = Modifier.size(11.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "Cache Siap",
+                                    text = if (video.isLocal) "Lokal HP" else "Cache Siap",
                                     color = MiniVidsColors.AccentCyan,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -482,7 +490,7 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // Bottom-right vertical TikTok-style action buttons
+                // Bottom-right vertical TikTok action rail
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -490,7 +498,6 @@ fun VideoFeedScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    // Like / Favorit lokal
                     FeedActionButton(
                         icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         label = if (isLiked) "Favorit" else "Suka",
@@ -498,44 +505,44 @@ fun VideoFeedScreen(
                         onClick = { onToggleLike(video) }
                     )
 
-                    // Simpan Offline / Cache
-                    if (cacheProgress != null) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { onToggleSaveOffline(video) }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x88000000)),
-                                contentAlignment = Alignment.Center
+                    if (!video.isLocal) {
+                        if (cacheProgress != null) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { onToggleSaveOffline(video) }
                             ) {
-                                CircularProgressIndicator(
-                                    progress = { cacheProgress },
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x88000000)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { cacheProgress },
+                                        color = MiniVidsColors.AccentCyan,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "${(cacheProgress * 100).toInt()}%",
                                     color = MiniVidsColors.AccentCyan,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(30.dp)
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "${(cacheProgress * 100).toInt()}%",
-                                color = MiniVidsColors.AccentCyan,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                        } else {
+                            FeedActionButton(
+                                icon = if (isSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                label = if (isSaved) "Tersimpan" else "Offline",
+                                tint = if (isSaved) MiniVidsColors.AccentCyan else Color.White,
+                                onClick = { onToggleSaveOffline(video) }
                             )
                         }
-                    } else {
-                        FeedActionButton(
-                            icon = if (isSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                            label = if (isSaved) "Tersimpan" else "Offline",
-                            tint = if (isSaved) MiniVidsColors.AccentCyan else Color.White,
-                            onClick = { onToggleSaveOffline(video) }
-                        )
                     }
 
-                    // Mute / Unmute
                     FeedActionButton(
                         icon = if (uiState.isMuted) {
                             Icons.AutoMirrored.Rounded.VolumeOff
@@ -547,7 +554,6 @@ fun VideoFeedScreen(
                         onClick = onToggleMute
                     )
 
-                    // Info / Bagikan link
                     FeedActionButton(
                         icon = Icons.Rounded.Share,
                         label = "Bagikan",
@@ -558,7 +564,6 @@ fun VideoFeedScreen(
             }
         }
 
-        // Thin playback progress bar pinned right at the bottom edge of the player
         LinearProgressIndicator(
             progress = { playbackProgress },
             color = MiniVidsColors.AccentRed,
@@ -570,15 +575,14 @@ fun VideoFeedScreen(
         )
     }
 
-    // Video Info & Share Link Dialog
     infoDialogVideo?.let { video ->
         VideoInfoDialog(
             video = video,
-            isCached = video.videoUrl in uiState.cachedVideoUrls,
+            isCached = video.isLocal || video.videoUrl in uiState.cachedVideoUrls,
             onDismiss = { infoDialogVideo = null },
             onCopyLink = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("MiniVids URL", video.videoUrl))
+                cm.setPrimaryClip(ClipData.newPlainText("FEBRI TOK URL", video.videoUrl))
                 onShowMessage("Link video disalin ke clipboard")
                 infoDialogVideo = null
             },
@@ -588,7 +592,7 @@ fun VideoFeedScreen(
                     putExtra(Intent.EXTRA_SUBJECT, video.title)
                     putExtra(Intent.EXTRA_TEXT, "${video.title} - @${video.author}\n${video.videoUrl}")
                 }
-                context.startActivity(Intent.createChooser(intent, "Bagikan video"))
+                context.startActivity(Intent.createChooser(intent, "Bagikan video FEBRI TOK"))
                 infoDialogVideo = null
             }
         )
@@ -661,7 +665,11 @@ private fun VideoInfoDialog(
                 Text(text = "Kreator: @${video.author.removePrefix("@")}", fontSize = 13.sp)
                 Text(text = "Kategori: #${video.tag.removePrefix("#")}", fontSize = 13.sp)
                 Text(
-                    text = if (isCached) "Status: Tersedia di Cache Offline" else "Status: Streaming Online",
+                    text = when {
+                        video.isLocal -> "Sumber: Penyimpanan Lokal HP"
+                        isCached -> "Status: Tersedia di Cache Offline"
+                        else -> "Status: Streaming Online"
+                    },
                     color = if (isCached) MiniVidsColors.AccentCyan else MiniVidsColors.TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -716,6 +724,7 @@ private fun EmptyFeedState(
     isLoading: Boolean,
     isOffline: Boolean,
     onRefresh: () -> Unit,
+    onPickLocalVideos: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -740,7 +749,7 @@ private fun EmptyFeedState(
             )
 
             Text(
-                text = "MiniVids",
+                text = stringResource(R.string.app_name),
                 color = MiniVidsColors.TextPrimary,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -758,10 +767,10 @@ private fun EmptyFeedState(
 
             Text(
                 text = when {
-                    apiUrl.isBlank() -> "Belum ada URL API video yang diatur. Masukkan URL server JSON di menu API / Setelan untuk mulai menonton."
-                    isOffline -> "Sedang offline dan belum ada video tersimpan di cache lokal."
+                    isOffline -> "Sedang offline. Pilih video dari penyimpanan HP untuk langsung diputar, atau atur URL API saat online."
+                    apiUrl.isBlank() -> "Pilih video langsung dari HP atau atur URL server JSON di menu Setelan untuk mulai menonton."
                     isLoading -> "Memuat daftar video dari server API..."
-                    else -> "Belum ada video untuk ditampilkan. Coba muat ulang atau periksa URL API."
+                    else -> "Belum ada video untuk ditampilkan. Coba muat ulang, pilih video lokal HP, atau periksa URL API."
                 },
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 13.sp,
@@ -773,15 +782,25 @@ private fun EmptyFeedState(
                 CircularProgressIndicator(color = MiniVidsColors.AccentRed, strokeWidth = 3.dp)
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
+                Button(
+                    onClick = onPickLocalVideos,
+                    colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(0.75f)
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Pilih Video Lokal HP", fontWeight = FontWeight.Bold)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
                         onClick = onOpenSettings,
-                        colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("API / Setelan", fontWeight = FontWeight.Bold)
+                        Text("API / Setelan", color = Color.White)
                     }
 
                     if (apiUrl.isNotBlank()) {

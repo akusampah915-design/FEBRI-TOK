@@ -15,10 +15,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
@@ -45,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,16 +65,27 @@ fun SettingsScreen(
     uiState: MainUiState,
     onSaveApiUrl: (String) -> Unit,
     onRefresh: () -> Unit,
+    onPickLocalVideos: () -> Unit,
+    onSignInWithGoogle: () -> Unit,
+    onSignOut: () -> Unit,
+    onSaveGoogleClientId: (String) -> Unit,
     onToggleMute: () -> Unit,
     onClearCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var urlInput by remember { mutableStateOf(uiState.apiUrl) }
+    var clientIdInput by remember { mutableStateOf(uiState.googleWebClientId) }
     var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.apiUrl) {
         if (urlInput.isBlank() && uiState.apiUrl.isNotBlank()) {
             urlInput = uiState.apiUrl
+        }
+    }
+
+    LaunchedEffect(uiState.googleWebClientId) {
+        if (clientIdInput.isBlank() && uiState.googleWebClientId.isNotBlank()) {
+            clientIdInput = uiState.googleWebClientId
         }
     }
 
@@ -97,13 +114,13 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.width(14.dp))
             Column {
                 Text(
-                    text = "MiniVids",
+                    text = stringResource(R.string.app_name),
                     color = MiniVidsColors.TextPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "KING FEBRI  •  v1.0.0",
+                    text = "API / Setelan & Akun  •  v1.1.0",
                     color = MiniVidsColors.TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -119,10 +136,167 @@ fun SettingsScreen(
 
         HorizontalDivider(thickness = 0.5.dp, color = MiniVidsColors.Border)
 
+        // Google Sign-In / Account Card
+        SettingsCard(title = "Akun Google") {
+            val user = uiState.authUser
+            if (user != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = MiniVidsColors.AccentCyan,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user.displayName,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = user.email,
+                            color = MiniVidsColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        enabled = !uiState.isAuthBusy,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = "Keluar",
+                            tint = MiniVidsColors.AccentRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Keluar", color = MiniVidsColors.AccentRed, fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Text(
+                    text = "Masuk atau daftar dengan akun Google menggunakan Android Credential Manager / Firebase Auth.",
+                    color = MiniVidsColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onSignInWithGoogle,
+                    enabled = !uiState.isAuthBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (uiState.isAuthBusy) {
+                        CircularProgressIndicator(
+                            color = Color.Black,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Login / Daftar dengan Google", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val statusText = when {
+                uiState.isFirebaseConfigured -> "Status: Firebase aktif (Auth + Chat siap)"
+                uiState.isGoogleClientIdConfigured -> "Status: Web Client ID siap (Chat butuh Firebase)"
+                else -> "Status: Belum dikonfigurasi (aman, tidak crash)"
+            }
+            Text(
+                text = statusText,
+                color = if (uiState.isFirebaseConfigured) MiniVidsColors.AccentCyan else MiniVidsColors.TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = clientIdInput,
+                onValueChange = { clientIdInput = it },
+                placeholder = {
+                    Text(
+                        "Web Client ID OAuth (opsional)",
+                        color = MiniVidsColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MiniVidsColors.AccentCyan,
+                    unfocusedBorderColor = MiniVidsColors.Border,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = MiniVidsColors.AccentCyan,
+                    focusedContainerColor = MiniVidsColors.Background,
+                    unfocusedContainerColor = MiniVidsColors.Background
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = { onSaveGoogleClientId(clientIdInput) }) {
+                    Text("Simpan Web Client ID", color = MiniVidsColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Text(
+                text = "Panduan singkat konfigurasi:\n1. Letakkan google-services.json di folder app/.\n2. Aktifkan Authentication (Google) & Cloud Firestore di Firebase Console.\n3. Tambahkan SHA-1 keystore ke pengaturan aplikasi Android di Firebase.",
+                color = MiniVidsColors.TextMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MiniVidsColors.Background)
+                    .padding(10.dp)
+            )
+        }
+
+        // Local Device Video Picker Card
+        SettingsCard(title = "Video Lokal HP") {
+            Text(
+                text = "Pilih video langsung dari penyimpanan HP untuk diputar di FEBRI TOK tanpa internet (${uiState.localVideos.size} video lokal tersimpan di daftar).",
+                color = MiniVidsColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = onPickLocalVideos,
+                colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Pilih Video dari HP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+
         // Server API JSON Configuration Card
         SettingsCard(title = "Server API Video (JSON)") {
             Text(
-                text = "Masukkan URL endpoint yang mengembalikan array JSON dengan field id, title, author, dan video_url.",
+                text = "Mendukung array JSON, objek terbungkus (videos/data/items/results/feed), dan variasi field umum (video_url, url, src, stream_url, media_url).",
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
@@ -198,7 +372,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Contoh Format JSON:",
+                text = "Contoh Format JSON Fleksibel:",
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold
@@ -261,7 +435,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Bersihkan Cache Offline",
+                    text = "Bersihkan Cache Streaming",
                     color = MiniVidsColors.AccentRed,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -301,7 +475,6 @@ fun SettingsScreen(
             }
         }
 
-        // App Identifier footer
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -316,7 +489,7 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Watermark: KING FEBRI",
+                text = "FEBRI TOK  •  Watermark: KING FEBRI",
                 color = MiniVidsColors.TextMuted,
                 fontSize = 11.sp
             )
@@ -330,7 +503,7 @@ fun SettingsScreen(
             title = { Text("Bersihkan Cache?", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Semua video offline yang tersimpan di cache internal aplikasi akan dihapus.",
+                    "Semua video streaming yang tersimpan di cache internal akan dihapus. File video lokal di HP tetap aman.",
                     color = MiniVidsColors.TextSecondary,
                     fontSize = 13.sp
                 )

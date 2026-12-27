@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MiniVids"
+rootProject.name = "FEBRI TOK"
 include(":app")

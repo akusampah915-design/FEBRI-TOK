@@ -3,8 +3,10 @@ package com.kingfebri.febritok.minivids
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,6 +43,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingfebri.febritok.minivids.ui.AppTab
 import com.kingfebri.febritok.minivids.ui.MainViewModel
 import com.kingfebri.febritok.minivids.ui.components.BottomNavBar
+import com.kingfebri.febritok.minivids.ui.screens.ChatScreen
 import com.kingfebri.febritok.minivids.ui.screens.SettingsScreen
 import com.kingfebri.febritok.minivids.ui.screens.VideoFeedScreen
 import com.kingfebri.febritok.minivids.ui.screens.VideoListScreen
@@ -56,17 +60,30 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             MiniVidsTheme {
-                MiniVidsRoot()
+                FebriTokRoot()
             }
         }
     }
 }
 
 @Composable
-private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
+private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val activityContext = LocalContext.current
     var transientMessage by remember { mutableStateOf<String?>(null) }
+
+    val localVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addLocalVideos(uris)
+        }
+    }
+
+    val openLocalPicker = {
+        localVideoPicker.launch(arrayOf("video/*"))
+    }
 
     // Pause/resume single ExoPlayer safely with Activity lifecycle
     DisposableEffect(lifecycleOwner) {
@@ -94,7 +111,7 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
 
     LaunchedEffect(transientMessage) {
         if (transientMessage != null) {
-            delay(2_600)
+            delay(2_800)
             transientMessage = null
         }
     }
@@ -122,6 +139,7 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
                             onToggleSaveOffline = { viewModel.toggleSaveOffline(it) },
                             onToggleMute = { viewModel.toggleMute() },
                             onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
+                            onPickLocalVideos = openLocalPicker,
                             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                             onShowMessage = { transientMessage = it }
                         )
@@ -129,9 +147,9 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
 
                     AppTab.OFFLINE -> {
                         VideoListScreen(
-                            title = "Offline & Cache",
-                            subtitle = "${uiState.offlineVideos.size} video tersimpan di memori internal",
-                            emptyMessage = "Belum ada video di cache offline.\nPutar video saat online atau tekan tombol Offline untuk menyimpannya.",
+                            title = "Offline & Lokal HP",
+                            subtitle = "${uiState.offlineVideos.size} video siap diputar tanpa internet",
+                            emptyMessage = "Belum ada video offline atau lokal HP.\nPilih video dari memori HP atau simpan video saat online.",
                             videos = uiState.offlineVideos,
                             likedIds = uiState.likedIds,
                             cachedUrls = uiState.cachedVideoUrls,
@@ -139,7 +157,18 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
                             cacheSizeBytes = uiState.cacheSizeBytes,
                             onPlayVideo = { viewModel.openVideoInFeed(it) },
                             onToggleLike = { viewModel.toggleLike(it) },
-                            onToggleOffline = { viewModel.toggleSaveOffline(it) }
+                            onToggleOffline = { viewModel.toggleSaveOffline(it) },
+                            onPickLocalVideos = openLocalPicker
+                        )
+                    }
+
+                    AppTab.CHAT -> {
+                        ChatScreen(
+                            uiState = uiState,
+                            onOpenThread = { viewModel.openChatThread(it) },
+                            onCloseThread = { viewModel.closeChatThread() },
+                            onSendMessage = { viewModel.sendChatMessage(it) },
+                            onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) }
                         )
                     }
 
@@ -164,6 +193,10 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
                             uiState = uiState,
                             onSaveApiUrl = { viewModel.updateApiUrlAndRefresh(it) },
                             onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
+                            onPickLocalVideos = openLocalPicker,
+                            onSignInWithGoogle = { viewModel.signInWithGoogle(activityContext) },
+                            onSignOut = { viewModel.signOut() },
+                            onSaveGoogleClientId = { viewModel.updateGoogleWebClientId(it) },
                             onToggleMute = { viewModel.toggleMute() },
                             onClearCache = { viewModel.clearAllCache() }
                         )
@@ -177,7 +210,6 @@ private fun MiniVidsRoot(viewModel: MainViewModel = viewModel()) {
             )
         }
 
-        // Compact floating feedback toast above bottom bar
         AnimatedVisibility(
             visible = transientMessage != null,
             enter = fadeIn(),

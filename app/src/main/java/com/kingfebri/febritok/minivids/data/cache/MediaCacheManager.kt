@@ -50,7 +50,7 @@ object MediaCacheManager {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
-            .setUserAgent("MiniVids-FEBRI-TOK/1.0")
+            .setUserAgent("FEBRI-TOK/1.1")
         val upstreamFactory = DefaultDataSource.Factory(appContext, httpFactory)
 
         return CacheDataSource.Factory()
@@ -60,7 +60,7 @@ object MediaCacheManager {
     }
 
     fun getCachedBytes(context: Context, videoUrl: String): Long {
-        if (videoUrl.isBlank()) return 0L
+        if (videoUrl.isBlank() || isLocalUri(videoUrl)) return 0L
         return try {
             val cache = getCache(context)
             val spans = cache.getCachedSpans(videoUrl)
@@ -74,12 +74,19 @@ object MediaCacheManager {
         }
     }
 
+    fun isLocalUri(videoUrl: String): Boolean {
+        val lower = videoUrl.trim().lowercase()
+        return lower.startsWith("content://") || lower.startsWith("file://")
+    }
+
     fun isVideoCached(context: Context, videoUrl: String): Boolean {
+        if (isLocalUri(videoUrl)) return true
         return getCachedBytes(context, videoUrl) > 0L
     }
 
     fun isVideoFullyCached(context: Context, videoUrl: String): Boolean {
         if (videoUrl.isBlank()) return false
+        if (isLocalUri(videoUrl)) return true
         return try {
             val cache = getCache(context)
             val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(videoUrl))
@@ -105,7 +112,7 @@ object MediaCacheManager {
         maxBytesToPreCache: Long? = null,
         onProgress: ((Float) -> Unit)? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        if (videoUrl.isBlank()) return@withContext false
+        if (videoUrl.isBlank() || isLocalUri(videoUrl)) return@withContext isLocalUri(videoUrl)
         val cacheDataSource = createCacheDataSourceFactory(context).createDataSource()
         val dataSpecBuilder = DataSpec.Builder()
             .setUri(Uri.parse(videoUrl))

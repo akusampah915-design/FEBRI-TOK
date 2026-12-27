@@ -8,7 +8,8 @@ data class VideoItem(
     val title: String,
     val author: String,
     val videoUrl: String,
-    val tag: String = "MiniVids"
+    val tag: String = "FEBRI TOK",
+    val isLocal: Boolean = videoUrl.startsWith("content://") || videoUrl.startsWith("file://")
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -16,31 +17,78 @@ data class VideoItem(
         put("author", author)
         put("video_url", videoUrl)
         put("tag", tag)
+        put("is_local", isLocal)
     }
 
     companion object {
-        fun fromJson(obj: JSONObject, fallbackIndex: Int = 0): VideoItem? {
-            val url = obj.optString("video_url").trim()
-                .ifEmpty { obj.optString("videoUrl").trim() }
-                .ifEmpty { obj.optString("url").trim() }
-            if (url.isEmpty()) return null
+        private val URL_KEYS = listOf(
+            "video_url", "videoUrl", "url", "src", "stream_url",
+            "streamUrl", "media_url", "mediaUrl", "link", "file", "mp4"
+        )
+        private val ID_KEYS = listOf("id", "_id", "video_id", "videoId", "uid")
+        private val TITLE_KEYS = listOf("title", "caption", "description", "desc", "name", "text")
+        private val AUTHOR_KEYS = listOf(
+            "author", "creator", "username", "user", "channel", "owner", "author_name"
+        )
+        private val TAG_KEYS = listOf("tag", "category", "hashtag", "genre", "topic", "tags")
 
-            val rawId = obj.optString("id").trim()
-            val id = rawId.ifEmpty { url.hashCode().toString() }
-            val title = obj.optString("title").trim()
+        fun isPlayableUri(value: String): Boolean {
+            val lower = value.trim().lowercase()
+            return lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("content://") ||
+                lower.startsWith("file://")
+        }
+
+        private fun firstNonEmptyString(obj: JSONObject, keys: List<String>): String {
+            for (key in keys) {
+                val raw = obj.opt(key) ?: continue
+                when (raw) {
+                    is String -> {
+                        val cleaned = raw.trim()
+                        if (cleaned.isNotEmpty() && cleaned != "null") return cleaned
+                    }
+                    is Number -> return raw.toString()
+                    is JSONObject -> {
+                        val nested = raw.optString("username").trim()
+                            .ifEmpty { raw.optString("name").trim() }
+                            .ifEmpty { raw.optString("displayName").trim() }
+                            .ifEmpty { raw.optString("url").trim() }
+                            .ifEmpty { raw.optString("src").trim() }
+                        if (nested.isNotEmpty() && nested != "null") return nested
+                    }
+                    is JSONArray -> {
+                        val first = raw.optString(0).trim()
+                        if (first.isNotEmpty() && first != "null") return first
+                    }
+                }
+            }
+            return ""
+        }
+
+        fun fromJson(obj: JSONObject, fallbackIndex: Int = 0): VideoItem? {
+            val url = firstNonEmptyString(obj, URL_KEYS)
+            if (url.isEmpty() || !isPlayableUri(url)) return null
+
+            val rawId = firstNonEmptyString(obj, ID_KEYS)
+            val id = rawId.ifEmpty { "vid_${url.hashCode()}" }
+            val title = firstNonEmptyString(obj, TITLE_KEYS)
                 .ifEmpty { "Video #${fallbackIndex + 1}" }
-            val author = obj.optString("author").trim()
-                .ifEmpty { "kreator" }
-            val tag = obj.optString("tag").trim()
-                .ifEmpty { obj.optString("category").trim() }
-                .ifEmpty { "MiniVids" }
+            val author = firstNonEmptyString(obj, AUTHOR_KEYS)
+                .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "lokal" else "kreator" }
+            val tag = firstNonEmptyString(obj, TAG_KEYS)
+                .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "Lokal" else "FEBRI TOK" }
+            val isLocal = obj.optBoolean("is_local", false) ||
+                url.startsWith("content://") ||
+                url.startsWith("file://")
 
             return VideoItem(
                 id = id,
                 title = title,
                 author = author,
                 videoUrl = url,
-                tag = tag
+                tag = tag,
+                isLocal = isLocal
             )
         }
 

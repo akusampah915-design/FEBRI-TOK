@@ -1,6 +1,10 @@
 package com.kingfebri.febritok.minivids.ui
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,8 +17,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.google.firebase.firestore.ListenerRegistration
+import com.kingfebri.febritok.minivids.data.auth.AuthManager
+import com.kingfebri.febritok.minivids.data.auth.AuthResult
 import com.kingfebri.febritok.minivids.data.cache.MediaCacheManager
+import com.kingfebri.febritok.minivids.data.chat.ChatRepository
 import com.kingfebri.febritok.minivids.data.local.AppPreferences
+import com.kingfebri.febritok.minivids.data.model.AuthUser
+import com.kingfebri.febritok.minivids.data.model.ChatMessage
+import com.kingfebri.febritok.minivids.data.model.ChatThread
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.data.network.NetworkUtils
 import com.kingfebri.febritok.minivids.data.network.VideoApiClient
@@ -31,19 +42,22 @@ import kotlinx.coroutines.withContext
 enum class AppTab(val label: String) {
     HOME("Beranda"),
     OFFLINE("Offline"),
+    CHAT("Chat"),
     FAVORITES("Favorit"),
-    SETTINGS("API / Setelan")
+    SETTINGS("Setelan")
 }
 
 data class MainUiState(
     val currentTab: AppTab = AppTab.HOME,
     val videos: List<VideoItem> = emptyList(),
+    val localVideos: List<VideoItem> = emptyList(),
     val allKnownVideos: List<VideoItem> = emptyList(),
     val likedIds: Set<String> = emptySet(),
     val savedOfflineIds: Set<String> = emptySet(),
     val cachedVideoUrls: Set<String> = emptySet(),
     val cachingProgress: Map<String, Float> = emptyMap(),
     val apiUrl: String = "",
+    val googleWebClientId: String = "",
     val isLoading: Boolean = false,
     val isOfflineMode: Boolean = false,
     val isOnline: Boolean = true,
@@ -54,11 +68,22 @@ data class MainUiState(
     val isBuffering: Boolean = false,
     val playbackError: String? = null,
     val activeVideoId: String? = null,
-    val targetPageIndex: Int? = null
+    val targetPageIndex: Int? = null,
+    // Auth state
+    val authUser: AuthUser? = null,
+    val isAuthBusy: Boolean = false,
+    val isFirebaseConfigured: Boolean = false,
+    val isGoogleClientIdConfigured: Boolean = false,
+    // Chat state
+    val chatThreads: List<ChatThread> = ChatRepository.defaultThreads(),
+    val activeChatThread: ChatThread? = null,
+    val chatMessages: List<ChatMessage> = emptyList(),
+    val isSendingChat: Boolean = false,
+    val chatErrorNote: String? = null
 ) {
     val offlineVideos: List<VideoItem>
         get() = allKnownVideos.filter {
-            it.id in savedOfflineIds || it.videoUrl in cachedVideoUrls
+            it.isLocal || it.id in savedOfflineIds || it.videoUrl in cachedVideoUrls
         }
 
     val favoriteVideos: List<VideoItem>
@@ -73,10 +98,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         MainUiState(
             apiUrl = prefs.apiUrl,
+            googleWebClientId = prefs.googleWebClientId,
             likedIds = prefs.getLikedIds(),
             savedOfflineIds = prefs.getSavedOfflineIds(),
             isMuted = prefs.isMuted,
-            isOnline = NetworkUtils.isOnline(appContext)
+            isOnline = NetworkUtils.isOnline(appContext),
+            authUser = AuthManager.getCurrentFirebaseUser(appContext) ?: prefs.getAuthUser(),
+            isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext),
+            isGoogleClientIdConfigured = AuthManager.resolveWebClientId(
+                appContext,
+                prefs.googleWebClientId
+            ).isNotEmpty()
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -87,6 +119,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var currentLoadedUrl: String? = null
     private var preCacheJob: Job? = null
     private val downloadJobs = mutableMapOf<String, Job>()
+    private var threadsListener: ListenerRegistration? = null
+    private var messagesListener: ListenerRegistration? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -107,10 +141,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val msg = if (!NetworkUtils.isOnline(appContext)) {
-                "Offline — video ini belum tersimpan di cache"
-            } else {
-                "Video gagal diputar. Geser atau coba lagi."
+            val isLocal = currentLoadedUrl?.let { MediaCacheManager.isLocalUri(it) } == true
+            val msg = when {
+                isLocal -> "File video lokal tidak dapat diakses atau format tidak didukung."
+                !NetworkUtils.isOnline(appContext) -> "Offline — video ini belum tersimpan di cache"
+                else -> "Video gagal diputar. Geser atau coba lagi."
             }
             _uiState.update {
                 it.copy(
@@ -125,6 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         exoPlayer.addListener(playerListener)
         loadInitialData()
+        startChatThreadsListener()
     }
 
     private fun createSinglePlayer(): ExoPlayer {
@@ -158,22 +194,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialData() {
         viewModelScope.launch {
+            val savedLocal = withContext(Dispatchers.IO) { prefs.getLocalVideos() }
             val cachedHistory = withContext(Dispatchers.IO) { prefs.getCachedVideos() }
+            val combined = mergeVideoLists(cachedHistory, savedLocal)
             val online = NetworkUtils.isOnline(appContext)
+
             _uiState.update {
                 it.copy(
-                    allKnownVideos = cachedHistory,
-                    videos = cachedHistory,
+                    localVideos = savedLocal,
+                    allKnownVideos = combined,
+                    videos = combined,
                     isOnline = online,
-                    isOfflineMode = !online && cachedHistory.isNotEmpty()
+                    isOfflineMode = !online && combined.isNotEmpty()
                 )
             }
             refreshCacheIndex()
 
             if (prefs.apiUrl.isNotBlank() && online) {
                 refreshVideos(showSuccessToast = false)
-            } else if (!online && cachedHistory.isNotEmpty()) {
-                fallbackToCachedVideos("Mode offline aktif — menampilkan video dari cache")
+            } else if (!online && combined.isNotEmpty()) {
+                fallbackToCachedVideos("Mode offline aktif — menampilkan video cache & lokal HP")
             }
         }
     }
@@ -184,6 +224,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pausePlayback()
         } else {
             refreshCacheIndex()
+        }
+        if (tab == AppTab.CHAT) {
+            _uiState.update {
+                it.copy(
+                    isOnline = NetworkUtils.isOnline(appContext),
+                    isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
+                )
+            }
         }
     }
 
@@ -204,12 +252,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isOnline = online) }
 
         if (url.isEmpty()) {
-            showMessage("Masukkan URL API JSON di menu API / Setelan")
+            showMessage("Masukkan URL API JSON atau pilih video lokal dari HP")
             return
         }
 
         if (!online) {
-            fallbackToCachedVideos("Sedang offline — menampilkan video cache lokal")
+            fallbackToCachedVideos("Sedang offline — menampilkan video cache & lokal HP")
             return
         }
 
@@ -218,13 +266,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = VideoApiClient.fetchVideos(url)
             result.fold(
                 onSuccess = { fetched ->
-                    val mergedKnown = mergeVideoLists(fetched, _uiState.value.allKnownVideos)
+                    val localList = _uiState.value.localVideos
+                    val feedWithLocal = mergeVideoLists(fetched, localList)
+                    val mergedKnown = mergeVideoLists(feedWithLocal, _uiState.value.allKnownVideos)
                     withContext(Dispatchers.IO) {
-                        prefs.saveCachedVideos(mergedKnown)
+                        prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
                     }
                     _uiState.update {
                         it.copy(
-                            videos = fetched,
+                            videos = feedWithLocal,
                             allKnownVideos = mergedKnown,
                             isLoading = false,
                             isOfflineMode = false,
@@ -233,13 +283,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     refreshCacheIndex()
                     if (showSuccessToast) {
-                        showMessage("${fetched.size} video berhasil dimuat")
+                        showMessage("${fetched.size} video berhasil dimuat dari server")
                     }
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(isLoading = false) }
                     val detail = error.localizedMessage ?: "Gagal terhubung ke server API"
-                    fallbackToCachedVideos("API gagal ($detail) — beralih ke cache lokal")
+                    fallbackToCachedVideos("API gagal ($detail) — beralih ke cache & lokal HP")
                 }
             )
         }
@@ -247,16 +297,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun fallbackToCachedVideos(message: String) {
         viewModelScope.launch {
+            val savedLocal = withContext(Dispatchers.IO) { prefs.getLocalVideos() }
             val savedHistory = withContext(Dispatchers.IO) { prefs.getCachedVideos() }
+            val combined = mergeVideoLists(savedLocal, savedHistory)
             val cachedUrls = withContext(Dispatchers.IO) {
-                savedHistory
+                combined
                     .filter { MediaCacheManager.isVideoCached(appContext, it.videoUrl) }
                     .map { it.videoUrl }
                     .toSet()
             }
             val savedIds = _uiState.value.savedOfflineIds
-            val offlineFirst = savedHistory.sortedByDescending {
+            val offlineFirst = combined.sortedByDescending {
                 when {
+                    it.isLocal -> 3
                     it.id in savedIds && it.videoUrl in cachedUrls -> 2
                     it.videoUrl in cachedUrls -> 1
                     else -> 0
@@ -265,13 +318,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     videos = if (offlineFirst.isNotEmpty()) offlineFirst else it.videos,
-                    allKnownVideos = if (savedHistory.isNotEmpty()) savedHistory else it.allKnownVideos,
+                    localVideos = savedLocal,
+                    allKnownVideos = if (combined.isNotEmpty()) combined else it.allKnownVideos,
                     cachedVideoUrls = cachedUrls,
                     isOfflineMode = true,
                     isLoading = false
                 )
             }
             showMessage(message)
+        }
+    }
+
+    fun addLocalVideos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) {
+                val resolver = appContext.contentResolver
+                uris.mapIndexed { idx, uri ->
+                    try {
+                        resolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {
+                        // Some document providers don't support persistable flags
+                    }
+                    val displayName = resolveDisplayName(uri, idx)
+                    VideoItem(
+                        id = "local_${uri.toString().hashCode()}",
+                        title = displayName,
+                        author = _uiState.value.authUser?.displayName ?: "Lokal HP",
+                        videoUrl = uri.toString(),
+                        tag = "Lokal",
+                        isLocal = true
+                    )
+                }
+            }
+
+            val updatedLocal = mergeVideoLists(added, _uiState.value.localVideos)
+            val updatedKnown = mergeVideoLists(added, _uiState.value.allKnownVideos)
+            val updatedFeed = mergeVideoLists(added, _uiState.value.videos)
+
+            withContext(Dispatchers.IO) {
+                prefs.saveLocalVideos(updatedLocal)
+            }
+
+            _uiState.update {
+                it.copy(
+                    localVideos = updatedLocal,
+                    allKnownVideos = updatedKnown,
+                    videos = updatedFeed,
+                    currentTab = AppTab.HOME,
+                    targetPageIndex = 0
+                )
+            }
+            refreshCacheIndex()
+            showMessage("${added.size} video lokal ditambahkan & siap diputar offline")
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri, fallbackIndex: Int): String {
+        return try {
+            appContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) {
+                        val raw = cursor.getString(nameIdx).orEmpty()
+                        if (raw.isNotBlank()) {
+                            return raw.substringBeforeLast(".")
+                        }
+                    }
+                }
+                null
+            } ?: "Video Lokal ${fallbackIndex + 1}"
+        } catch (_: Exception) {
+            "Video Lokal ${fallbackIndex + 1}"
+        }
+    }
+
+    fun removeLocalVideo(video: VideoItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updatedLocal = _uiState.value.localVideos.filterNot { it.id == video.id }
+            val updatedKnown = _uiState.value.allKnownVideos.filterNot { it.id == video.id }
+            val updatedFeed = _uiState.value.videos.filterNot { it.id == video.id }
+            prefs.saveLocalVideos(updatedLocal)
+            _uiState.update {
+                it.copy(
+                    localVideos = updatedLocal,
+                    allKnownVideos = updatedKnown,
+                    videos = updatedFeed
+                )
+            }
+            showMessage("Referensi video lokal dihapus dari daftar")
         }
     }
 
@@ -289,7 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     activeVideoId = video.id,
                     playbackError = null,
-                    isBuffering = true
+                    isBuffering = !video.isLocal
                 )
             }
             exoPlayer.setMediaItem(MediaItem.fromUri(video.videoUrl))
@@ -302,7 +446,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Light background pre-cache for smooth replay & offline readiness
+        // Light background pre-cache only for online videos
         schedulePreCache(video, nextVideo)
     }
 
@@ -311,9 +455,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!NetworkUtils.isOnline(appContext)) return
 
         preCacheJob = viewModelScope.launch(Dispatchers.IO) {
-            // Delay briefly so active playback buffer gets priority on vivo Y18
             delay(1_200)
-            if (!MediaCacheManager.isVideoFullyCached(appContext, current.videoUrl)) {
+            if (!current.isLocal && !MediaCacheManager.isVideoFullyCached(appContext, current.videoUrl)) {
                 MediaCacheManager.cacheVideo(
                     context = appContext,
                     videoUrl = current.videoUrl,
@@ -321,7 +464,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 refreshCacheIndex()
             }
-            if (next != null && !MediaCacheManager.isVideoCached(appContext, next.videoUrl)) {
+            if (next != null && !next.isLocal && !MediaCacheManager.isVideoCached(appContext, next.videoUrl)) {
                 MediaCacheManager.cacheVideo(
                     context = appContext,
                     videoUrl = next.videoUrl,
@@ -374,7 +517,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.setLikedIds(updated)
         val mergedKnown = mergeVideoLists(listOf(video), _uiState.value.allKnownVideos)
-        prefs.saveCachedVideos(mergedKnown)
+        if (!video.isLocal) {
+            prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
+        }
         _uiState.update {
             it.copy(
                 likedIds = updated,
@@ -385,6 +530,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleSaveOffline(video: VideoItem) {
+        if (video.isLocal) {
+            removeLocalVideo(video)
+            return
+        }
+
         val isSaved = video.id in _uiState.value.savedOfflineIds ||
             (video.videoUrl in _uiState.value.cachedVideoUrls &&
                 MediaCacheManager.isVideoFullyCached(appContext, video.videoUrl))
@@ -435,7 +585,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val updated = _uiState.value.savedOfflineIds + video.id
                 prefs.setSavedOfflineIds(updated)
                 val mergedKnown = mergeVideoLists(listOf(video), _uiState.value.allKnownVideos)
-                prefs.saveCachedVideos(mergedKnown)
+                prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
                 _uiState.update {
                     it.copy(
                         savedOfflineIds = updated,
@@ -487,12 +637,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     savedOfflineIds = emptySet(),
-                    cachedVideoUrls = emptySet(),
+                    cachedVideoUrls = _uiState.value.localVideos.map { v -> v.videoUrl }.toSet(),
                     cachingProgress = emptyMap(),
                     cacheSizeBytes = 0L
                 )
             }
-            showMessage("Semua cache offline berhasil dibersihkan")
+            showMessage("Cache streaming dibersihkan (file lokal HP tetap aman)")
         }
     }
 
@@ -515,6 +665,145 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Google Sign-In / Auth ---
+
+    fun updateGoogleWebClientId(clientId: String) {
+        val cleaned = clientId.trim()
+        prefs.googleWebClientId = cleaned
+        val resolved = AuthManager.resolveWebClientId(appContext, cleaned)
+        _uiState.update {
+            it.copy(
+                googleWebClientId = cleaned,
+                isGoogleClientIdConfigured = resolved.isNotEmpty(),
+                isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
+            )
+        }
+        showMessage(
+            if (cleaned.isNotEmpty()) "Web Client ID disimpan"
+            else "Web Client ID dikosongkan"
+        )
+    }
+
+    fun signInWithGoogle(activityContext: Context) {
+        if (_uiState.value.isAuthBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true) }
+            val result = AuthManager.signInWithGoogle(
+                activityContext = activityContext,
+                customClientId = _uiState.value.googleWebClientId
+            )
+            _uiState.update { it.copy(isAuthBusy = false) }
+            when (result) {
+                is AuthResult.Success -> {
+                    prefs.saveAuthUser(result.user)
+                    _uiState.update {
+                        it.copy(
+                            authUser = result.user,
+                            isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
+                        )
+                    }
+                    showMessage(
+                        if (result.usedFirebase) "Berhasil masuk sebagai ${result.user.displayName}"
+                        else "Akun Google terhubung (${result.user.email})"
+                    )
+                    _uiState.value.activeChatThread?.let { observeMessagesForThread(it) }
+                }
+                is AuthResult.NotConfigured -> showMessage(result.message)
+                is AuthResult.Cancelled -> showMessage(result.message)
+                is AuthResult.Failure -> showMessage(result.message)
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true) }
+            AuthManager.signOut(appContext)
+            prefs.saveAuthUser(null)
+            _uiState.update { it.copy(authUser = null, isAuthBusy = false) }
+            showMessage("Berhasil keluar dari akun Google")
+        }
+    }
+
+    // --- Chat ---
+
+    private fun startChatThreadsListener() {
+        threadsListener?.remove()
+        threadsListener = ChatRepository.observeThreads(
+            context = appContext,
+            onUpdate = { threads ->
+                _uiState.update { it.copy(chatThreads = threads, chatErrorNote = null) }
+            },
+            onError = { err ->
+                _uiState.update { it.copy(chatErrorNote = err) }
+            }
+        )
+    }
+
+    fun openChatThread(thread: ChatThread) {
+        _uiState.update {
+            it.copy(
+                activeChatThread = thread,
+                chatMessages = prefs.getCachedMessages(thread.id),
+                chatErrorNote = null,
+                isOnline = NetworkUtils.isOnline(appContext),
+                isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
+            )
+        }
+        observeMessagesForThread(thread)
+    }
+
+    fun closeChatThread() {
+        messagesListener?.remove()
+        messagesListener = null
+        _uiState.update { it.copy(activeChatThread = null, chatErrorNote = null) }
+    }
+
+    private fun observeMessagesForThread(thread: ChatThread) {
+        messagesListener?.remove()
+        messagesListener = ChatRepository.observeMessages(
+            context = appContext,
+            threadId = thread.id,
+            currentUserId = _uiState.value.authUser?.uid,
+            onUpdate = { messages ->
+                prefs.saveCachedMessages(thread.id, messages)
+                _uiState.update { it.copy(chatMessages = messages, chatErrorNote = null) }
+            },
+            onError = { err ->
+                _uiState.update { it.copy(chatErrorNote = err) }
+            }
+        )
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val text = rawText.trim()
+        val thread = _uiState.value.activeChatThread ?: return
+        if (text.isEmpty()) return
+
+        if (!ChatRepository.isChatBackendReady(appContext)) {
+            showMessage("Chat belum terhubung ke Firebase. Tambahkan app/google-services.json terlebih dahulu.")
+            return
+        }
+        if (!NetworkUtils.isOnline(appContext)) {
+            showMessage("Sedang offline — pesan tidak dapat dikirim ke server.")
+            return
+        }
+        val user = _uiState.value.authUser
+        if (user == null) {
+            showMessage("Silakan Login Google terlebih dahulu untuk mengirim pesan.")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSendingChat = true) }
+            val result = ChatRepository.sendMessage(appContext, thread, user, text)
+            _uiState.update { it.copy(isSendingChat = false) }
+            result.onFailure { err ->
+                showMessage("Gagal mengirim pesan: ${err.localizedMessage ?: "error server"}")
+            }
+        }
+    }
+
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -524,6 +813,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        threadsListener?.remove()
+        messagesListener?.remove()
         preCacheJob?.cancel()
         downloadJobs.values.forEach { it.cancel() }
         downloadJobs.clear()
