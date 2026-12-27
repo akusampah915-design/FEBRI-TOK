@@ -345,27 +345,11 @@ fun VideoFeedScreen(
                                 )
                             }
 
-                            AnimatedVisibility(
+                            TapPlaybackIndicator(
                                 visible = isActivePage && isDirectVideo && showTapIndicator && uiState.playbackError == null,
-                                enter = fadeIn(),
-                                exit = fadeOut(),
+                                isPlayingIcon = lastTapWasPlay,
                                 modifier = Modifier.align(Alignment.Center)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x80000000)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (lastTapWasPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(42.dp)
-                                    )
-                                }
-                            }
+                            )
 
                             // Right-side vertical action rail matching reference order & style
                             Column(
@@ -829,6 +813,35 @@ fun VideoFeedScreen(
                 infoDialogVideo = null
             }
         )
+    }
+}
+
+@Composable
+private fun TapPlaybackIndicator(
+    visible: Boolean,
+    isPlayingIcon: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(Color(0x80000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isPlayingIcon) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(42.dp)
+            )
+        }
     }
 }
 
