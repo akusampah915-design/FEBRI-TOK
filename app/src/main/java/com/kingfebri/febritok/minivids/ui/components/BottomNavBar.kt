@@ -12,19 +12,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -36,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingfebri.febritok.minivids.ui.AppTab
@@ -46,22 +49,23 @@ fun BottomNavBar(
     currentTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     onPickGalleryVideo: () -> Unit,
+    inboxBadgeCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MiniVidsColors.NavBarBackground)
+            .background(Color.Black)
             .navigationBarsPadding()
     ) {
         HorizontalDivider(
             thickness = 0.5.dp,
-            color = MiniVidsColors.Border
+            color = Color(0xFF1F1F24)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .height(58.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -74,14 +78,14 @@ fun BottomNavBar(
             )
 
             NavItem(
-                label = "Chat",
-                icon = if (currentTab == AppTab.CHAT) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                selected = currentTab == AppTab.CHAT,
-                onClick = { onSelectTab(AppTab.CHAT) },
+                label = "Toko",
+                icon = if (currentTab == AppTab.FAVORITES) Icons.Rounded.ShoppingBag else Icons.Outlined.ShoppingBag,
+                selected = currentTab == AppTab.FAVORITES,
+                onClick = { onSelectTab(AppTab.FAVORITES) },
                 modifier = Modifier.weight(1f)
             )
 
-            // Iconic TikTok-style center "+" button for picking video from gallery cleanly
+            // Iconic TikTok-style center "+" button for adding video cleanly
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -94,7 +98,7 @@ fun BottomNavBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .offset(x = (-3).dp)
+                        .offset(x = (-3.5).dp)
                         .width(42.dp)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
@@ -102,7 +106,7 @@ fun BottomNavBar(
                 )
                 Box(
                     modifier = Modifier
-                        .offset(x = 3.dp)
+                        .offset(x = 3.5.dp)
                         .width(42.dp)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
@@ -118,7 +122,7 @@ fun BottomNavBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Galeri",
+                        contentDescription = "Tambah",
                         tint = Color.Black,
                         modifier = Modifier.size(22.dp)
                     )
@@ -126,10 +130,11 @@ fun BottomNavBar(
             }
 
             NavItem(
-                label = "Favorit",
-                icon = if (currentTab == AppTab.FAVORITES) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                selected = currentTab == AppTab.FAVORITES,
-                onClick = { onSelectTab(AppTab.FAVORITES) },
+                label = "Kotak Masuk",
+                icon = if (currentTab == AppTab.CHAT) Icons.Rounded.Sms else Icons.Outlined.Sms,
+                selected = currentTab == AppTab.CHAT,
+                badgeCount = inboxBadgeCount,
+                onClick = { onSelectTab(AppTab.CHAT) },
                 modifier = Modifier.weight(1f)
             )
 
@@ -154,9 +159,10 @@ private fun NavItem(
     icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
+    badgeCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val tint = if (selected) MiniVidsColors.TextPrimary else MiniVidsColors.TextMuted
+    val tint = if (selected) Color.White else Color(0xFF9C9CA6)
     Column(
         modifier = modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -166,19 +172,42 @@ private fun NavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(23.dp)
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 8.dp, y = (-4).dp)
+                        .clip(CircleShape)
+                        .background(MiniVidsColors.AccentRed)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             color = tint,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

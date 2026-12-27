@@ -39,21 +39,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Reply
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -82,7 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -100,6 +100,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.kingfebri.febritok.minivids.R
 import com.kingfebri.febritok.minivids.data.model.MediaType
+import com.kingfebri.febritok.minivids.data.model.VideoEngagementGenerator
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.ui.FeedFilterTab
 import com.kingfebri.febritok.minivids.ui.MainUiState
@@ -146,7 +147,7 @@ fun VideoFeedScreen(
     ) {
         if (videos.isEmpty()) {
             EmptyFeedState(
-                isFollowingTab = uiState.activeFeedTab == FeedFilterTab.FOLLOWING,
+                activeTab = uiState.activeFeedTab,
                 hasSources = uiState.hasActiveSources,
                 isLoading = uiState.isLoading,
                 isOffline = !uiState.isOnline,
@@ -211,402 +212,433 @@ fun VideoFeedScreen(
                     val isLiked = video.id in uiState.likedIds
                     val isSaved = video.id in uiState.savedOfflineIds || video.videoUrl in uiState.cachedVideoUrls
                     val cacheProgress = uiState.cachingProgress[video.id]
-                    val commentCount = uiState.commentCounts[video.id] ?: 0
                     val safeAuthor = video.displayAuthor
                     val safeTitle = video.displayTitle
-                    val safeTag = video.displayTag
                     val isOwnAuthor = video.isLocal ||
                         (safeAuthor.isNotEmpty() && safeAuthor.equals(uiState.ownHandle, ignoreCase = true))
                     val isFollowed = safeAuthor.isNotEmpty() && safeAuthor.lowercase() in uiState.followedCreators
 
-                    Box(
+                    // Deterministic random engagement counts per video ID (consistent across scrolls)
+                    val engagement = remember(video.id, video.videoUrl) {
+                        VideoEngagementGenerator.forVideo(video)
+                    }
+                    val displayLikes = engagement.likes + (if (isLiked) 1 else 0)
+                    val realExtraComments = uiState.commentCounts[video.id] ?: 0
+                    val displayComments = engagement.comments + realExtraComments
+                    val displayBookmarks = engagement.bookmarks + (if (isSaved) 1 else 0)
+                    val displayShares = engagement.shares
+
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MiniVidsColors.Background)
-                            .then(
-                                if (isDirectVideo) {
-                                    Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        if (isActivePage) {
-                                            val nowPlaying = onTogglePlayPause()
-                                            lastTapWasPlay = nowPlaying
-                                            showTapIndicator = true
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
+                            .background(Color.Black)
                     ) {
-                        if (isActivePage) {
-                            when (video.mediaType) {
-                                MediaType.DIRECT_VIDEO -> {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            PlayerView(ctx).apply {
-                                                useController = false
-                                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                                keepScreenOn = true
-                                                player = exoPlayer
+                        // Video Viewport
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .background(MiniVidsColors.Background)
+                                .then(
+                                    if (isDirectVideo) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            if (isActivePage) {
+                                                val nowPlaying = onTogglePlayPause()
+                                                lastTapWasPlay = nowPlaying
+                                                showTapIndicator = true
                                             }
-                                        },
-                                        update = { view ->
-                                            if (view.player !== exoPlayer) {
-                                                view.player = exoPlayer
-                                            }
-                                        },
-                                        onRelease = { view ->
-                                            view.player = null
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-
-                                MediaType.YOUTUBE, MediaType.WEB_FALLBACK -> {
-                                    key(video.id) {
-                                        WebMediaPlayer(
-                                            url = video.videoUrl,
-                                            mediaType = video.mediaType,
-                                            youtubeId = video.youtubeId,
-                                            isMuted = uiState.isMuted,
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            if (isActivePage) {
+                                when (video.mediaType) {
+                                    MediaType.DIRECT_VIDEO -> {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                PlayerView(ctx).apply {
+                                                    useController = false
+                                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                                    keepScreenOn = true
+                                                    player = exoPlayer
+                                                }
+                                            },
+                                            update = { view ->
+                                                if (view.player !== exoPlayer) {
+                                                    view.player = exoPlayer
+                                                }
+                                            },
+                                            onRelease = { view ->
+                                                view.player = null
+                                            },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(Color(0xFF0A0A0D), Color(0xFF141418), Color(0xFF08080A))
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = Color(0x28FFFFFF),
-                                    modifier = Modifier.size(56.dp)
-                                )
-                            }
-                        }
 
-                        // Bottom legibility gradient (full width on direct video so WebView remains interactive)
-                        if (isDirectVideo) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(270.dp)
-                                    .align(Alignment.BottomCenter)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(Color.Transparent, Color(0xCC000000))
-                                        )
-                                    )
-                            )
-                        }
-
-                        // Playback error / buffering feedback for direct video
-                        if (isActivePage && isDirectVideo && uiState.playbackError != null) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 32.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xCC121214))
-                                    .border(0.5.dp, MiniVidsColors.Border, RoundedCornerShape(16.dp))
-                                    .padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = uiState.playbackError,
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                TextButton(onClick = { onTogglePlayPause() }) {
-                                    Text("Coba Lagi", color = MiniVidsColors.AccentRed, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        } else if (isActivePage && isDirectVideo && uiState.isBuffering) {
-                            CircularProgressIndicator(
-                                color = Color(0xCCFFFFFF),
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(36.dp)
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = isActivePage && isDirectVideo && showTapIndicator && uiState.playbackError == null,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier.align(Alignment.Center)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x80000000)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (lastTapWasPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(42.dp)
-                                )
-                            }
-                        }
-
-                        // Bottom-left creator, caption, tag, and audio info (zero YouTube or technical labels)
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 16.dp, end = 88.dp, bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (safeAuthor.isNotEmpty()) {
-                                Text(
-                                    text = "@$safeAuthor",
-                                    style = TextStyle(
-                                        color = Color.White,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        shadow = Shadow(Color(0xDD000000), Offset(0f, 1.5f), 4f)
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { onOpenCreatorProfile(safeAuthor) }
-                                )
-                            }
-
-                            if (safeTitle.isNotEmpty()) {
-                                Text(
-                                    text = safeTitle,
-                                    style = TextStyle(
-                                        color = Color(0xF5FFFFFF),
-                                        fontSize = 14.sp,
-                                        lineHeight = 19.sp,
-                                        shadow = Shadow(Color(0xDD000000), Offset(0f, 1f), 4f)
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (safeTag.isNotEmpty()) {
-                                Text(
-                                    text = "#$safeTag",
-                                    style = TextStyle(
-                                        color = Color(0xE0FFFFFF),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(top = 2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = video.displayAudioLabel,
-                                    style = TextStyle(
-                                        color = Color(0xE6FFFFFF),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        // Right-side modern short-video action rail
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 10.dp, bottom = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(15.dp)
-                        ) {
-                            // 1. Creator Avatar with circular "+" follow badge
-                            Box(
-                                contentAlignment = Alignment.BottomCenter,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            ) {
-                                ProfileAvatar(
-                                    photoPath = uiState.profilePhotoPath,
-                                    photoVersion = uiState.profilePhotoVersion,
-                                    size = 48.dp,
-                                    borderColor = Color.White,
-                                    borderWidth = 1.5.dp,
-                                    useCustomPhoto = isOwnAuthor,
-                                    onClick = {
-                                        if (isOwnAuthor) onOpenOwnProfile()
-                                        else onOpenCreatorProfile(safeAuthor.ifEmpty { uiState.ownHandle })
-                                    }
-                                )
-                                if (!isOwnAuthor && safeAuthor.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(y = 9.dp)
-                                            .size(21.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isFollowed) Color.White else MiniVidsColors.AccentRed)
-                                            .border(1.2.dp, Color.Black, CircleShape)
-                                            .clickable { onToggleFollowCreator(safeAuthor) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isFollowed) Icons.Rounded.Check else Icons.Rounded.Add,
-                                            contentDescription = if (isFollowed) "Mengikuti" else "Ikuti",
-                                            tint = if (isFollowed) MiniVidsColors.AccentRed else Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
+                                    MediaType.YOUTUBE, MediaType.WEB_FALLBACK -> {
+                                        key(video.id) {
+                                            WebMediaPlayer(
+                                                url = video.videoUrl,
+                                                mediaType = video.mediaType,
+                                                youtubeId = video.youtubeId,
+                                                isMuted = uiState.isMuted,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
                                     }
                                 }
-                            }
-
-                            // 2. Like button
-                            FeedActionButton(
-                                icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                label = if (isLiked) "1" else null,
-                                tint = if (isLiked) MiniVidsColors.AccentRed else Color.White,
-                                onClick = { onToggleLike(video) }
-                            )
-
-                            // 3. Comment button inside crisp circular frame
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { onOpenComments(video) }
-                                )
-                            ) {
+                            } else {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x66121216))
-                                        .border(1.2.dp, Color(0xCCFFFFFF), CircleShape),
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color(0xFF0A0A0D), Color(0xFF141418), Color(0xFF08080A))
+                                            )
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ChatBubble,
-                                        contentDescription = "Komentar",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                                if (commentCount > 0) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = formatCompactCount(commentCount),
-                                        style = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
-                                        ),
-                                        maxLines = 1
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = Color(0x28FFFFFF),
+                                        modifier = Modifier.size(56.dp)
                                     )
                                 }
                             }
 
-                            // 4. Bookmark / Save button
-                            if (isDirectVideo && !video.isLocal && cacheProgress != null) {
+                            // Playback error / buffering feedback
+                            if (isActivePage && isDirectVideo && uiState.playbackError != null) {
                                 Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { onToggleSaveOffline(video) }
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 32.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0xCC121214))
+                                        .border(0.5.dp, MiniVidsColors.Border, RoundedCornerShape(16.dp))
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0x70000000)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            progress = { cacheProgress },
-                                            color = MiniVidsColors.AccentCyan,
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                    }
                                     Text(
-                                        text = "${(cacheProgress * 100).toInt()}%",
-                                        color = MiniVidsColors.AccentCyan,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = uiState.playbackError,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center
                                     )
-                                }
-                            } else {
-                                FeedActionButton(
-                                    icon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                    label = null,
-                                    tint = if (isSaved) Color(0xFFFFD600) else Color.White,
-                                    onClick = {
-                                        if (isDirectVideo) onToggleSaveOffline(video)
-                                        else onToggleLike(video)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    TextButton(onClick = { onTogglePlayPause() }) {
+                                        Text("Coba Lagi", color = MiniVidsColors.AccentRed, fontWeight = FontWeight.Bold)
                                     }
+                                }
+                            } else if (isActivePage && isDirectVideo && uiState.isBuffering) {
+                                CircularProgressIndicator(
+                                    color = Color(0xCCFFFFFF),
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .size(36.dp)
                                 )
                             }
 
-                            // 5. Share button
-                            FeedActionButton(
-                                icon = Icons.Rounded.Share,
-                                label = null,
-                                tint = Color.White,
-                                onClick = { infoDialogVideo = video }
-                            )
-
-                            // 6. Optional mute toggle on direct video
-                            if (isDirectVideo) {
-                                IconButton(
-                                    onClick = onToggleMute,
+                            AnimatedVisibility(
+                                visible = isActivePage && isDirectVideo && showTapIndicator && uiState.playbackError == null,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier.align(Alignment.Center)
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(72.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x55000000))
+                                        .background(Color(0x80000000)),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (uiState.isMuted) {
-                                            Icons.AutoMirrored.Rounded.VolumeOff
-                                        } else {
-                                            Icons.AutoMirrored.Rounded.VolumeUp
-                                        },
-                                        contentDescription = if (uiState.isMuted) "Bunyikan" else "Bisukan",
+                                        imageVector = if (lastTapWasPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                        contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(42.dp)
                                     )
                                 }
                             }
 
-                            // 7. Spinning circular audio/vinyl disc at bottom of right rail
+                            // Right-side vertical action rail matching reference order & style
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 10.dp, bottom = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // 1. Subtle circular badge above avatar (shuffle/refresh feed)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x55000000))
+                                        .border(0.6.dp, Color(0x44FFFFFF), CircleShape)
+                                        .clickable { onRefresh() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (uiState.isLoading) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Acak Feed",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                // 2. Creator circular avatar with red "+" follow badge
+                                Box(
+                                    contentAlignment = Alignment.BottomCenter,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                ) {
+                                    ProfileAvatar(
+                                        photoPath = uiState.profilePhotoPath,
+                                        photoVersion = uiState.profilePhotoVersion,
+                                        size = 48.dp,
+                                        borderColor = MiniVidsColors.AccentCyan,
+                                        borderWidth = 1.6.dp,
+                                        useCustomPhoto = isOwnAuthor,
+                                        onClick = {
+                                            if (isOwnAuthor) onOpenOwnProfile()
+                                            else onOpenCreatorProfile(safeAuthor.ifEmpty { uiState.ownHandle })
+                                        }
+                                    )
+                                    if (!isOwnAuthor && safeAuthor.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(y = 9.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isFollowed) Color.White else MiniVidsColors.AccentRed)
+                                                .border(1.2.dp, Color.Black, CircleShape)
+                                                .clickable { onToggleFollowCreator(safeAuthor) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isFollowed) Icons.Rounded.Check else Icons.Rounded.Add,
+                                                contentDescription = if (isFollowed) "Mengikuti" else "Ikuti",
+                                                tint = if (isFollowed) MiniVidsColors.AccentRed else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 3. Like button (solid heart) + random Indonesian count ("16 rb")
+                                RailCountButton(
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Favorite,
+                                            contentDescription = "Suka",
+                                            tint = if (isLiked) MiniVidsColors.AccentRed else Color.White,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    },
+                                    label = VideoEngagementGenerator.formatShortLikes(displayLikes),
+                                    onClick = { onToggleLike(video) }
+                                )
+
+                                // 4. Comment button (speech bubble with 3 dots) + random count ("105")
+                                RailCountButton(
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Sms,
+                                            contentDescription = "Komentar",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    },
+                                    label = VideoEngagementGenerator.formatDotCount(displayComments),
+                                    onClick = { onOpenComments(video) }
+                                )
+
+                                // 5. Bookmark / Save button + random count ("2.672")
+                                if (isDirectVideo && !video.isLocal && cacheProgress != null) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.clickable { onToggleSaveOffline(video) }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0x70000000)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                progress = { cacheProgress },
+                                                color = MiniVidsColors.AccentCyan,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "${(cacheProgress * 100).toInt()}%",
+                                            style = railCountTextStyle(),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                } else {
+                                    RailCountButton(
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bookmark,
+                                                contentDescription = "Simpan",
+                                                tint = if (isSaved) Color(0xFFFFD600) else Color.White,
+                                                modifier = Modifier.size(33.dp)
+                                            )
+                                        },
+                                        label = VideoEngagementGenerator.formatDotCount(displayBookmarks),
+                                        onClick = {
+                                            if (isDirectVideo) onToggleSaveOffline(video)
+                                            else onToggleLike(video)
+                                        }
+                                    )
+                                }
+
+                                // 6. Share button (curved forward arrow) + random count ("2.896")
+                                RailCountButton(
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Reply,
+                                            contentDescription = "Bagikan",
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .graphicsLayer { scaleX = -1f }
+                                        )
+                                    },
+                                    label = VideoEngagementGenerator.formatDotCount(displayShares),
+                                    onClick = { infoDialogVideo = video }
+                                )
+                            }
+                        }
+
+                        // Thin playback progress bar directly above bottom info strip
+                        if (isDirectVideo) {
+                            LinearProgressIndicator(
+                                progress = { playbackProgress },
+                                color = MiniVidsColors.AccentRed,
+                                trackColor = Color(0x33FFFFFF),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.8.dp)
+                            )
+                        }
+
+                        // Clean dark creator + audio strip (matches reference bottom strip above nav bar)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.Black)
+                                .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (safeAuthor.isNotEmpty()) {
+                                        Text(
+                                            text = safeAuthor,
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { onOpenCreatorProfile(safeAuthor) }
+                                        )
+                                    } else {
+                                        Text(
+                                            text = stringResource(R.string.app_name),
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+
+                                    if (isDirectVideo) {
+                                        Icon(
+                                            imageVector = if (uiState.isMuted) {
+                                                Icons.AutoMirrored.Rounded.VolumeOff
+                                            } else {
+                                                Icons.AutoMirrored.Rounded.VolumeUp
+                                            },
+                                            contentDescription = "Suara",
+                                            tint = Color(0xAAFFFFFF),
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onToggleMute
+                                                )
+                                        )
+                                    }
+                                }
+
+                                if (safeTitle.isNotEmpty()) {
+                                    Text(
+                                        text = safeTitle,
+                                        color = Color(0xE0FFFFFF),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = video.displayAudioLabel,
+                                        color = Color(0xE6FFFFFF),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Spinning circular audio/vinyl disc at bottom-right
                             SpinningAudioDisc(
                                 isSpinning = isActivePage && (if (isDirectVideo) uiState.isPlaying else true),
                                 onClick = {
@@ -616,27 +648,14 @@ fun VideoFeedScreen(
                         }
                     }
                 }
-
-                // Ultra-thin bottom progress line for direct ExoPlayer videos
-                if (videos.firstOrNull { it.id == uiState.activeVideoId }?.mediaType == MediaType.DIRECT_VIDEO) {
-                    LinearProgressIndicator(
-                        progress = { playbackProgress },
-                        color = MiniVidsColors.AccentRed,
-                        trackColor = Color(0x33FFFFFF),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .align(Alignment.BottomCenter)
-                    )
-                }
             }
         }
 
-        // Top floating header scrim
+        // Top soft gradient scrim for crisp tab legibility over bright videos
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(112.dp)
+                .height(104.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
@@ -645,7 +664,7 @@ fun VideoFeedScreen(
                 )
         )
 
-        // Top Navigation Header: [LIVE]   Mengikuti | Untuk Anda   [Refresh] [Search]
+        // Exact Reference Top Header: [LIVE]   Teman | Mengikuti | Saran   [Search]
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -655,37 +674,35 @@ fun VideoFeedScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: LIVE pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // Left: TV-styled LIVE badge
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x66000000))
-                        .border(0.8.dp, Color(0x66FFFFFF), RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.3.dp, Color.White, RoundedCornerShape(6.dp))
+                        .background(Color(0x44000000))
                         .clickable { onOpenLive() }
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MiniVidsColors.AccentRed)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "LIVE",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp,
+                            shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
+                        ),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
-                // Center: Feed Tabs (Mengikuti | Untuk Anda)
+                // Center: Horizontal tabs matching reference (Teman | Mengikuti | Saran)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -702,89 +719,68 @@ fun VideoFeedScreen(
                             Text(
                                 text = tab.label,
                                 style = TextStyle(
-                                    color = if (selected) Color.White else Color(0xB3FFFFFF),
-                                    fontSize = if (selected) 15.sp else 14.sp,
+                                    color = if (selected) Color.White else Color(0xCCFFFFFF),
+                                    fontSize = if (selected) 16.sp else 15.sp,
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 4f)
-                                )
+                                    shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 4f)
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Box(
                                 modifier = Modifier
-                                    .width(24.dp)
-                                    .height(2.dp)
-                                    .clip(RoundedCornerShape(1.dp))
+                                    .width(26.dp)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(1.5.dp))
                                     .background(if (selected) Color.White else Color.Transparent)
                             )
                         }
                     }
                 }
 
-                // Right: Refresh & Search icons
+                // Right: Offline badge (when offline) + Search icon
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (!uiState.isOnline) {
                         Icon(
                             imageVector = Icons.Rounded.WifiOff,
                             contentDescription = "Offline",
                             tint = MiniVidsColors.AccentCyan,
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .size(16.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        if (uiState.isLoading) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Muat Ulang",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
                     IconButton(
                         onClick = onOpenSearch,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Cari",
                             tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                 }
             }
 
-            // Watermark "KING FEBRI" placed cleanly below top header left corner
+            // Watermark "KING FEBRI" kept neat & unobtrusive below top-left header
             Text(
                 text = stringResource(R.string.watermark_text),
                 style = TextStyle(
                     color = MiniVidsColors.Watermark,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.6.sp,
                     shadow = Shadow(
-                        color = Color(0xAA000000),
+                        color = Color(0xBB000000),
                         offset = Offset(1f, 1.5f),
                         blurRadius = 4f
                     )
                 ),
-                modifier = Modifier.padding(start = 16.dp, top = 2.dp)
+                modifier = Modifier.padding(start = 14.dp, top = 0.dp)
             )
         }
     }
@@ -837,6 +833,42 @@ fun VideoFeedScreen(
 }
 
 @Composable
+private fun RailCountButton(
+    icon: @Composable () -> Unit,
+    label: String,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        )
+    ) {
+        icon()
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = railCountTextStyle(),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+private fun railCountTextStyle(): TextStyle = TextStyle(
+    color = Color.White,
+    fontSize = 12.sp,
+    fontWeight = FontWeight.Bold,
+    shadow = Shadow(
+        color = Color(0xDD000000),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 4f
+    )
+)
+
+@Composable
 private fun SpinningAudioDisc(
     isSpinning: Boolean,
     onClick: () -> Unit
@@ -861,7 +893,7 @@ private fun SpinningAudioDisc(
                     colors = listOf(Color(0xFF3A3A42), Color(0xFF121215), Color(0xFF28282E))
                 )
             )
-            .border(1.dp, Color(0x55FFFFFF), CircleShape)
+            .border(1.2.dp, Color(0x66FFFFFF), CircleShape)
             .rotate(if (isSpinning) rotation else 0f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -879,43 +911,6 @@ private fun SpinningAudioDisc(
                 .clip(CircleShape)
                 .border(0.8.dp, Color(0x88FFFFFF), CircleShape)
         )
-    }
-}
-
-@Composable
-private fun FeedActionButton(
-    icon: ImageVector,
-    label: String?,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick
-        )
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(32.dp)
-        )
-        if (!label.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
-                ),
-                maxLines = 1
-            )
-        }
     }
 }
 
@@ -1006,7 +1001,7 @@ private fun VideoShareDialog(
 
 @Composable
 private fun EmptyFeedState(
-    isFollowingTab: Boolean,
+    activeTab: FeedFilterTab,
     hasSources: Boolean,
     isLoading: Boolean,
     isOffline: Boolean,
@@ -1045,7 +1040,10 @@ private fun EmptyFeedState(
 
             Text(
                 text = when {
-                    isFollowingTab -> "Belum ada video dari akun yang Anda ikuti.\nKetuk tombol + di foto kreator pada tab Untuk Anda."
+                    activeTab == FeedFilterTab.FOLLOWING ->
+                        "Belum ada video dari akun yang Anda ikuti.\nKetuk tombol + di foto kreator pada tab Saran."
+                    activeTab == FeedFilterTab.FRIENDS ->
+                        "Belum ada video di tab Teman.\nSukai atau ikuti kreator dari tab Saran."
                     isLoading -> "Memuat feed..."
                     isOffline -> "Sedang offline. Pilih video dari galeri untuk mulai menonton."
                     else -> "Tambahkan tautan sumber feed di Setelan atau pilih video dari galeri."
@@ -1056,13 +1054,13 @@ private fun EmptyFeedState(
                 textAlign = TextAlign.Center
             )
 
-            if (isFollowingTab) {
+            if (activeTab != FeedFilterTab.FOR_YOU) {
                 Button(
                     onClick = onSwitchToForYou,
                     colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Lihat Untuk Anda", fontWeight = FontWeight.Bold)
+                    Text("Lihat Saran", fontWeight = FontWeight.Bold)
                 }
             } else if (isLoading) {
                 CircularProgressIndicator(color = MiniVidsColors.AccentRed, strokeWidth = 3.dp)
@@ -1107,13 +1105,5 @@ private fun EmptyFeedState(
                 }
             }
         }
-    }
-}
-
-private fun formatCompactCount(value: Int): String {
-    return when {
-        value >= 1_000_000 -> String.format("%.1fM", value / 1_000_000f)
-        value >= 1_000 -> String.format("%.1fK", value / 1_000f)
-        else -> value.toString()
     }
 }

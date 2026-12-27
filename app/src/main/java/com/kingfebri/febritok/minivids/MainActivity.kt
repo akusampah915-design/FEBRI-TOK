@@ -213,9 +213,9 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
 
                     AppTab.FAVORITES -> {
                         VideoListScreen(
-                            title = "Favorit",
-                            subtitle = "${uiState.favoriteVideos.size} video disukai",
-                            emptyMessage = "Belum ada video favorit.\nKetuk ikon hati di feed.",
+                            title = "Toko",
+                            subtitle = "Koleksi favorit Anda",
+                            emptyMessage = "Belum ada video di koleksi.\nKetuk ikon hati di feed.",
                             videos = uiState.favoriteVideos,
                             likedIds = uiState.likedIds,
                             isOfflineTab = false,
@@ -270,7 +270,8 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
             BottomNavBar(
                 currentTab = uiState.currentTab,
                 onSelectTab = { viewModel.selectTab(it) },
-                onPickGalleryVideo = openGalleryVideoPicker
+                onPickGalleryVideo = openGalleryVideoPicker,
+                inboxBadgeCount = uiState.chatThreads.size.takeIf { uiState.isFirebaseConfigured } ?: 0
             )
         }
 

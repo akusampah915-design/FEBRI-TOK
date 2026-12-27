@@ -45,15 +45,16 @@ import kotlinx.coroutines.withContext
 
 enum class AppTab(val label: String) {
     HOME("Beranda"),
-    CHAT("Chat"),
-    FAVORITES("Favorit"),
+    CHAT("Kotak Masuk"),
+    FAVORITES("Toko"),
     PROFILE("Profil"),
     SETTINGS("Setelan")
 }
 
 enum class FeedFilterTab(val label: String) {
+    FRIENDS("Teman"),
     FOLLOWING("Mengikuti"),
-    FOR_YOU("Untuk Anda")
+    FOR_YOU("Saran")
 }
 
 data class MainUiState(
@@ -134,6 +135,10 @@ data class MainUiState(
             FeedFilterTab.FOLLOWING -> videos.filter { video ->
                 val handle = video.displayAuthor.lowercase()
                 handle.isNotEmpty() && handle in followedCreators
+            }
+            FeedFilterTab.FRIENDS -> videos.filter { video ->
+                val handle = video.displayAuthor.lowercase()
+                video.isLocal || video.id in likedIds || (handle.isNotEmpty() && handle in followedCreators)
             }
         }
 
@@ -356,7 +361,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 targetPageIndex = 0
             )
         }
-        if (tab == FeedFilterTab.FOLLOWING && _uiState.value.displayedFeedVideos.isEmpty()) {
+        if ((tab == FeedFilterTab.FOLLOWING || tab == FeedFilterTab.FRIENDS) &&
+            _uiState.value.displayedFeedVideos.isEmpty()
+        ) {
             pausePlayback()
         }
     }
