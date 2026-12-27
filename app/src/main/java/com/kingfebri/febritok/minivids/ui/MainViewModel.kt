@@ -29,6 +29,7 @@ import com.kingfebri.febritok.minivids.data.model.ChatMessage
 import com.kingfebri.febritok.minivids.data.model.ChatThread
 import com.kingfebri.febritok.minivids.data.model.FeedSource
 import com.kingfebri.febritok.minivids.data.model.MediaType
+import com.kingfebri.febritok.minivids.data.model.ProfileThemeCatalog
 import com.kingfebri.febritok.minivids.data.model.VideoComment
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.data.network.NetworkUtils
@@ -98,6 +99,9 @@ data class MainUiState(
     val coverPhotoPath: String = "",
     val coverPhotoVersion: Long = 0L,
     val profileBio: String = "",
+    val profileThemeId: String = ProfileThemeCatalog.DEFAULT_THEME_ID,
+    val profileWallpaperPath: String = "",
+    val profileWallpaperVersion: Long = 0L,
     val viewedCreatorName: String? = null,
     // Comments state
     val commentsSheetVideo: VideoItem? = null,
@@ -193,7 +197,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             profilePhotoVersion = prefs.profilePhotoVersion,
             coverPhotoPath = prefs.coverPhotoPath,
             coverPhotoVersion = prefs.coverPhotoVersion,
-            profileBio = prefs.profileBio
+            profileBio = prefs.profileBio,
+            profileThemeId = prefs.profileThemeId.ifBlank { ProfileThemeCatalog.DEFAULT_THEME_ID },
+            profileWallpaperPath = prefs.profileWallpaperPath,
+            profileWallpaperVersion = prefs.profileWallpaperVersion
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -744,6 +751,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.profileBio = cleaned
         _uiState.update { it.copy(profileBio = cleaned) }
         showMessage(if (cleaned.isNotEmpty()) "Bio disimpan" else "Bio dihapus")
+    }
+
+    fun selectProfileTheme(themeId: String, clearCustomWallpaper: Boolean = true) {
+        val theme = ProfileThemeCatalog.findById(themeId)
+        prefs.profileThemeId = theme.id
+        if (clearCustomWallpaper && _uiState.value.profileWallpaperPath.isNotBlank()) {
+            ProfilePhotoManager.clearThemeWallpaper(appContext)
+            prefs.profileWallpaperPath = ""
+            _uiState.update {
+                it.copy(
+                    profileThemeId = theme.id,
+                    profileWallpaperPath = "",
+                    profileWallpaperVersion = prefs.profileWallpaperVersion
+                )
+            }
+        } else {
+            _uiState.update { it.copy(profileThemeId = theme.id) }
+        }
+        showMessage("Tema: ${theme.name}")
+    }
+
+    fun randomizeProfileTheme() {
+        val next = ProfileThemeCatalog.pickRandom(excludeId = _uiState.value.profileThemeId)
+        selectProfileTheme(next.id, clearCustomWallpaper = true)
+    }
+
+    fun updateProfileWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = ProfilePhotoManager.saveThemeWallpaper(appContext, uri)
+            if (savedPath != null) {
+                prefs.profileWallpaperPath = savedPath
+                _uiState.update {
+                    it.copy(
+                        profileWallpaperPath = savedPath,
+                        profileWallpaperVersion = prefs.profileWallpaperVersion
+                    )
+                }
+                showMessage("Latar galeri diterapkan")
+            } else {
+                showMessage("Gagal memuat gambar latar")
+            }
+        }
+    }
+
+    fun clearProfileWallpaper() {
+        ProfilePhotoManager.clearThemeWallpaper(appContext)
+        prefs.profileWallpaperPath = ""
+        _uiState.update {
+            it.copy(
+                profileWallpaperPath = "",
+                profileWallpaperVersion = prefs.profileWallpaperVersion
+            )
+        }
+        showMessage("Kembali ke latar tema")
     }
 
     private fun mergeVideoLists(primary: List<VideoItem>, secondary: List<VideoItem>): List<VideoItem> {

@@ -82,6 +82,24 @@ class AppPreferences(context: Context) {
             prefs.edit().putString(KEY_PROFILE_BIO, value.trim().take(150)).apply()
         }
 
+    var profileThemeId: String
+        get() = prefs.getString(KEY_PROFILE_THEME_ID, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_PROFILE_THEME_ID, value.trim()).apply()
+        }
+
+    var profileWallpaperPath: String
+        get() = prefs.getString(KEY_PROFILE_WALLPAPER_PATH, "").orEmpty()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_PROFILE_WALLPAPER_PATH, value)
+                .putLong(KEY_PROFILE_WALLPAPER_VERSION, System.currentTimeMillis())
+                .apply()
+        }
+
+    val profileWallpaperVersion: Long
+        get() = prefs.getLong(KEY_PROFILE_WALLPAPER_VERSION, 0L)
+
     var isMuted: Boolean
         get() = prefs.getBoolean(KEY_MUTED, false)
         set(value) {
@@ -180,6 +198,9 @@ class AppPreferences(context: Context) {
         private const val KEY_COVER_PHOTO_PATH = "cover_photo_path"
         private const val KEY_COVER_PHOTO_VERSION = "cover_photo_version"
         private const val KEY_PROFILE_BIO = "profile_bio"
+        private const val KEY_PROFILE_THEME_ID = "profile_theme_id"
+        private const val KEY_PROFILE_WALLPAPER_PATH = "profile_wallpaper_path"
+        private const val KEY_PROFILE_WALLPAPER_VERSION = "profile_wallpaper_version"
         private const val KEY_MUTED = "is_muted"
         private const val KEY_LIKED_IDS = "liked_video_ids"
         private const val KEY_SAVED_OFFLINE_IDS = "saved_offline_ids"

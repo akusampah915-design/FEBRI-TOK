@@ -104,6 +104,15 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
         }
     }
 
+    // Custom profile wallpaper picker from phone gallery
+    val profileWallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.updateProfileWallpaper(uri)
+        }
+    }
+
     val openGalleryVideoPicker = {
         try {
             galleryVideoPicker.launch(arrayOf("video/*"))
@@ -129,6 +138,16 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
             )
         } catch (_: Exception) {
             transientMessage = "Galeri foto tidak dapat dibuka"
+        }
+    }
+
+    val openWallpaperPicker = {
+        try {
+            profileWallpaperPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: Exception) {
+            transientMessage = "Galeri gambar tidak dapat dibuka"
         }
     }
 
@@ -231,6 +250,10 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             uiState = uiState,
                             onPickProfilePhoto = openProfilePhotoPicker,
                             onPickCoverPhoto = openCoverPhotoPicker,
+                            onPickWallpaper = openWallpaperPicker,
+                            onClearWallpaper = { viewModel.clearProfileWallpaper() },
+                            onSelectTheme = { viewModel.selectProfileTheme(it) },
+                            onRandomizeTheme = { viewModel.randomizeProfileTheme() },
                             onPickGalleryVideo = openGalleryVideoPicker,
                             onSaveBio = { viewModel.updateProfileBio(it) },
                             onToggleFollowCreator = { viewModel.toggleFollowCreator(it) },

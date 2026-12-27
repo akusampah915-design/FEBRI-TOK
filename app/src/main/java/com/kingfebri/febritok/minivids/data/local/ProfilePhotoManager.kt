@@ -14,9 +14,12 @@ import kotlin.math.min
 object ProfilePhotoManager {
     private const val AVATAR_FILE_NAME = "febritok_profile_avatar.jpg"
     private const val COVER_FILE_NAME = "febritok_profile_cover.jpg"
+    private const val WALLPAPER_FILE_NAME = "febritok_profile_wallpaper.jpg"
     private const val MAX_DIM_PX = 512
     private const val MAX_COVER_WIDTH_PX = 1080
     private const val MAX_COVER_HEIGHT_PX = 480
+    private const val MAX_WALLPAPER_WIDTH_PX = 1080
+    private const val MAX_WALLPAPER_HEIGHT_PX = 1440
 
     suspend fun saveProfilePhoto(context: Context, sourceUri: Uri): String? =
         withContext(Dispatchers.IO) {
@@ -90,12 +93,67 @@ object ProfilePhotoManager {
             }
         }
 
+    suspend fun saveThemeWallpaper(context: Context, sourceUri: Uri): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                val appContext = context.applicationContext
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+                var sampleSize = 1
+                while (
+                    bounds.outWidth / sampleSize > MAX_WALLPAPER_WIDTH_PX * 2 ||
+                    bounds.outHeight / sampleSize > MAX_WALLPAPER_HEIGHT_PX * 2
+                ) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val decoded = appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, decodeOpts)
+                } ?: return@withContext null
+
+                val scale = min(
+                    MAX_WALLPAPER_WIDTH_PX.toFloat() / decoded.width.coerceAtLeast(1),
+                    MAX_WALLPAPER_HEIGHT_PX.toFloat() / decoded.height.coerceAtLeast(1)
+                ).coerceAtMost(1f)
+                val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+                val scaled = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                } else {
+                    decoded
+                }
+
+                val targetFile = File(appContext.filesDir, WALLPAPER_FILE_NAME)
+                FileOutputStream(targetFile).use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                }
+
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+
+                targetFile.absolutePath
+            } catch (_: OutOfMemoryError) {
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     fun loadBitmap(path: String?): Bitmap? {
         if (path.isNullOrBlank()) return null
         return try {
             val file = File(path)
             if (!file.exists()) return null
             BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: OutOfMemoryError) {
+            null
         } catch (_: Exception) {
             null
         }
@@ -113,6 +171,15 @@ object ProfilePhotoManager {
     fun clearCoverPhoto(context: Context) {
         try {
             val targetFile = File(context.applicationContext.filesDir, COVER_FILE_NAME)
+            if (targetFile.exists()) targetFile.delete()
+        } catch (_: Exception) {
+            // Ignore cleanup failure
+        }
+    }
+
+    fun clearThemeWallpaper(context: Context) {
+        try {
+            val targetFile = File(context.applicationContext.filesDir, WALLPAPER_FILE_NAME)
             if (targetFile.exists()) targetFile.delete()
         } catch (_: Exception) {
             // Ignore cleanup failure

@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,10 +76,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingfebri.febritok.minivids.data.local.ProfilePhotoManager
+import com.kingfebri.febritok.minivids.data.model.ProfileThemeCatalog
+import com.kingfebri.febritok.minivids.data.model.ProfileThemePreset
 import com.kingfebri.febritok.minivids.data.model.VideoEngagementGenerator
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.ui.MainUiState
 import com.kingfebri.febritok.minivids.ui.components.ProfileAvatar
+import com.kingfebri.febritok.minivids.ui.components.ProfileThemeBackground
+import com.kingfebri.febritok.minivids.ui.components.ProfileThemePickerDialog
 import com.kingfebri.febritok.minivids.ui.components.VideoThumbnailImage
 import com.kingfebri.febritok.minivids.ui.theme.MiniVidsColors
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +106,10 @@ fun ProfileScreen(
     uiState: MainUiState,
     onPickProfilePhoto: () -> Unit,
     onPickCoverPhoto: () -> Unit,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onSelectTheme: (String) -> Unit,
+    onRandomizeTheme: () -> Unit,
     onPickGalleryVideo: () -> Unit,
     onSaveBio: (String) -> Unit,
     onToggleFollowCreator: (String) -> Unit,
@@ -114,6 +124,12 @@ fun ProfileScreen(
     var selectedSubTab by remember { mutableStateOf(ProfileSubTab.FYP) }
     var showEditBioDialog by remember { mutableStateOf(false) }
     var showStoryDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+
+    val activeTheme = remember(uiState.profileThemeId) {
+        ProfileThemeCatalog.findById(uiState.profileThemeId)
+    }
+    val hasCustomWallpaper = isOwnProfile && uiState.profileWallpaperPath.isNotBlank()
 
     val ownGridVideos = remember(uiState.videos, uiState.localVideos) {
         val map = LinkedHashMap<String, VideoItem>()
@@ -156,13 +172,35 @@ fun ProfileScreen(
         }
     }
 
+    val wallpaperBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = uiState.profileWallpaperPath,
+        key2 = uiState.profileWallpaperVersion,
+        key3 = isOwnProfile
+    ) {
+        value = if (isOwnProfile && uiState.profileWallpaperPath.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                ProfilePhotoManager.loadBitmap(uiState.profileWallpaperPath)?.asImageBitmap()
+            }
+        } else {
+            null
+        }
+    }
+
+    val textShadow = remember {
+        Shadow(
+            color = Color(0xDD000000),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 4f
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MiniVidsColors.Background)
-            .statusBarsPadding()
+            .background(if (isOwnProfile) activeTheme.gridBackground else MiniVidsColors.Background)
     ) {
-        // Scrollable TikTok-reference profile layout + 3-column real thumbnail grid
+        // Scrollable themed profile layout + 3-column real thumbnail grid
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -171,51 +209,60 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             item(span = { GridItemSpan(3) }) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Cover banner area with top icon bar layered cleanly over it
-                    Box(
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Full-bleed illustrated theme or custom gallery wallpaper spanning entire header
+                    if (isOwnProfile) {
+                        ProfileThemeBackground(
+                            theme = activeTheme,
+                            wallpaperBitmap = wallpaperBitmap,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(MiniVidsColors.Background)
+                        )
+                    }
+
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(106.dp)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFF101319),
-                                        Color(0xFF18111B),
-                                        Color(0xFF0A0A0D)
-                                    )
-                                )
-                            )
-                            .then(
-                                if (isOwnProfile) {
-                                    Modifier.clickable(onClick = onPickCoverPhoto)
-                                } else {
-                                    Modifier
-                                }
-                            )
+                            .statusBarsPadding()
                     ) {
-                        val loadedCover = coverBitmap
-                        if (loadedCover != null) {
-                            Image(
-                                bitmap = loadedCover,
-                                contentDescription = "Foto Sampul",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        // Soft fade bottom edge so profile text below stays razor-sharp
+                        // Top cover banner zone (lets thematic illustration shine when no cover photo is set)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .align(Alignment.BottomCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color(0xD9000000))
-                                    )
+                                .height(104.dp)
+                                .then(
+                                    if (isOwnProfile) {
+                                        Modifier.clickable(onClick = onPickCoverPhoto)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                        )
+                        ) {
+                            val loadedCover = coverBitmap
+                            if (loadedCover != null) {
+                                Image(
+                                    bitmap = loadedCover,
+                                    contentDescription = "Foto Sampul",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .align(Alignment.BottomCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color.Transparent, Color(0xBB000000))
+                                            )
+                                        )
+                                )
+                            }
 
                         // Top Action Icon Bar (mirrors reference: edit icon left, menu/settings right)
                         Row(
@@ -274,19 +321,49 @@ fun ProfileScreen(
                             }
 
                             if (isOwnProfile) {
-                                IconButton(
-                                    onClick = onOpenSettings,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x55000000))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Menu,
-                                        contentDescription = "Setelan",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(23.dp)
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    IconButton(
+                                        onClick = onRandomizeTheme,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x66000000))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shuffle,
+                                            contentDescription = "Acak Tema",
+                                            tint = activeTheme.accentSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showThemeDialog = true },
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x66000000))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Palette,
+                                            contentDescription = "Pilih Tema",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onOpenSettings,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x66000000))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Setelan",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -344,9 +421,12 @@ fun ProfileScreen(
                             ) {
                                 Text(
                                     text = if (isOwnProfile) DEFAULT_PROFILE_NAME else viewingCreator.uppercase(),
-                                    color = Color.White,
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    style = TextStyle(
+                                        color = if (isOwnProfile) activeTheme.textPrimary else Color.White,
+                                        fontSize = 21.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        shadow = textShadow
+                                    ),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -354,7 +434,7 @@ fun ProfileScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = if (isOwnProfile) activeTheme.textPrimary else Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -363,9 +443,12 @@ fun ProfileScreen(
 
                             Text(
                                 text = if (isOwnProfile) "@$DEFAULT_PROFILE_HANDLE" else "@$viewingCreator",
-                                color = MiniVidsColors.TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = TextStyle(
+                                    color = if (isOwnProfile) activeTheme.textSecondary else MiniVidsColors.TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = textShadow
+                                ),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -385,20 +468,29 @@ fun ProfileScreen(
                                     } else {
                                         DEFAULT_FOLLOWING_LABEL
                                     },
-                                    label = "Mengikuti"
+                                    label = "Mengikuti",
+                                    valueColor = if (isOwnProfile) activeTheme.textPrimary else Color.White,
+                                    labelColor = if (isOwnProfile) activeTheme.textSecondary else MiniVidsColors.TextSecondary,
+                                    shadow = textShadow
                                 )
                                 ProfileStat(
                                     value = DEFAULT_FOLLOWERS_LABEL,
-                                    label = "Pengikut"
+                                    label = "Pengikut",
+                                    valueColor = if (isOwnProfile) activeTheme.textPrimary else Color.White,
+                                    labelColor = if (isOwnProfile) activeTheme.textSecondary else MiniVidsColors.TextSecondary,
+                                    shadow = textShadow
                                 )
                                 ProfileStat(
                                     value = DEFAULT_LIKES_LABEL,
-                                    label = "Suka"
+                                    label = "Suka",
+                                    valueColor = if (isOwnProfile) activeTheme.textPrimary else Color.White,
+                                    labelColor = if (isOwnProfile) activeTheme.textSecondary else MiniVidsColors.TextSecondary,
+                                    shadow = textShadow
                                 )
                             }
                         }
 
-                        // Right column: white "Ada cerita?" speech bubble overlapping circular avatar + cyan "+" badge
+                        // Right column: white "Ada cerita?" speech bubble overlapping circular avatar + themed "+" badge
                         Box(
                             modifier = Modifier
                                 .width(98.dp)
@@ -416,8 +508,8 @@ fun ProfileScreen(
                                     photoPath = uiState.profilePhotoPath,
                                     photoVersion = uiState.profilePhotoVersion,
                                     size = 86.dp,
-                                    borderColor = Color(0x33FFFFFF),
-                                    borderWidth = 1.5.dp,
+                                    borderColor = if (isOwnProfile) activeTheme.accentSecondary.copy(alpha = 0.72f) else Color(0x33FFFFFF),
+                                    borderWidth = 2.dp,
                                     useCustomPhoto = isOwnProfile,
                                     onClick = if (isOwnProfile) onPickProfilePhoto else null
                                 )
@@ -428,7 +520,7 @@ fun ProfileScreen(
                                             .offset(x = 2.dp, y = 2.dp)
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .background(MiniVidsColors.AccentCyan)
+                                            .background(activeTheme.badgeBg)
                                             .border(2.5.dp, Color.Black, CircleShape)
                                             .clickable(onClick = onPickProfilePhoto),
                                         contentAlignment = Alignment.Center
@@ -436,7 +528,7 @@ fun ProfileScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
                                             contentDescription = "Ubah Foto",
-                                            tint = Color.White,
+                                            tint = activeTheme.badgeFg,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -500,13 +592,15 @@ fun ProfileScreen(
                                 .padding(horizontal = 16.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (uiState.profileBio.isBlank()) Color(0xFF1A1A1F) else Color.Transparent
+                                    if (uiState.profileBio.isBlank()) activeTheme.surfacePill else Color(0x66000000)
+                                )
+                                .border(
+                                    width = if (uiState.profileBio.isBlank()) 0.8.dp else 0.dp,
+                                    color = if (uiState.profileBio.isBlank()) activeTheme.surfaceBorder else Color.Transparent,
+                                    shape = RoundedCornerShape(50)
                                 )
                                 .clickable { showEditBioDialog = true }
-                                .padding(
-                                    horizontal = if (uiState.profileBio.isBlank()) 14.dp else 2.dp,
-                                    vertical = 7.dp
-                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
                             if (uiState.profileBio.isBlank()) {
                                 Row(
@@ -516,12 +610,12 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = activeTheme.textPrimary,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
                                         text = "Tambahkan bio",
-                                        color = Color.White,
+                                        color = activeTheme.textPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -531,9 +625,12 @@ fun ProfileScreen(
                             } else {
                                 Text(
                                     text = uiState.profileBio,
-                                    color = Color(0xE6FFFFFF),
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
+                                    style = TextStyle(
+                                        color = activeTheme.textPrimary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        shadow = textShadow
+                                    ),
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -554,17 +651,27 @@ fun ProfileScreen(
                             ProfileActionPill(
                                 icon = Icons.Outlined.PhotoCamera,
                                 label = "Ubah Foto",
+                                theme = activeTheme,
                                 onClick = onPickProfilePhoto
                             )
                             ProfileActionPill(
                                 icon = Icons.Outlined.Edit,
                                 label = "Edit Bio",
+                                theme = activeTheme,
                                 onClick = { showEditBioDialog = true }
                             )
                             ProfileActionPill(
                                 icon = Icons.Rounded.VideoLibrary,
                                 label = "Galeri",
+                                theme = activeTheme,
                                 onClick = onPickGalleryVideo
+                            )
+                            ProfileActionPill(
+                                icon = Icons.Rounded.Palette,
+                                label = "Tema",
+                                theme = activeTheme,
+                                accentTint = activeTheme.accentSecondary,
+                                onClick = { showThemeDialog = true }
                             )
                         }
                     } else {
@@ -602,6 +709,9 @@ fun ProfileScreen(
                                 icon = Icons.Rounded.GridView,
                                 label = "FYP",
                                 selected = selectedSubTab == ProfileSubTab.FYP,
+                                activeColor = activeTheme.textPrimary,
+                                indicatorColor = activeTheme.accentSecondary,
+                                inactiveColor = activeTheme.textSecondary.copy(alpha = 0.65f),
                                 onClick = { selectedSubTab = ProfileSubTab.FYP },
                                 modifier = Modifier.weight(1f)
                             )
@@ -609,13 +719,20 @@ fun ProfileScreen(
                                 icon = Icons.Rounded.FavoriteBorder,
                                 label = "Disukai",
                                 selected = selectedSubTab == ProfileSubTab.LIKED,
+                                activeColor = activeTheme.textPrimary,
+                                indicatorColor = activeTheme.accentPrimary,
+                                inactiveColor = activeTheme.textSecondary.copy(alpha = 0.65f),
                                 onClick = { selectedSubTab = ProfileSubTab.LIKED },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    HorizontalDivider(thickness = 0.5.dp, color = MiniVidsColors.Border)
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = if (isOwnProfile) activeTheme.dividerColor else MiniVidsColors.Border
+                    )
+                    }
                 }
             }
 
@@ -774,12 +891,29 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (showThemeDialog) {
+        ProfileThemePickerDialog(
+            activeTheme = activeTheme,
+            hasCustomWallpaper = hasCustomWallpaper,
+            onRandomize = onRandomizeTheme,
+            onSelectTheme = { themeId -> onSelectTheme(themeId) },
+            onPickWallpaper = {
+                showThemeDialog = false
+                onPickWallpaper()
+            },
+            onClearWallpaper = onClearWallpaper,
+            onDismiss = { showThemeDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun ProfileActionPill(
     icon: ImageVector,
     label: String,
+    theme: ProfileThemePreset,
+    accentTint: Color = theme.accentPrimary,
     onClick: () -> Unit
 ) {
     Row(
@@ -788,20 +922,20 @@ private fun ProfileActionPill(
         modifier = Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFF151519))
-            .border(0.7.dp, MiniVidsColors.Border, RoundedCornerShape(50))
+            .background(theme.surfacePill)
+            .border(0.8.dp, theme.surfaceBorder, RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 13.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MiniVidsColors.AccentRed,
+            tint = accentTint,
             modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
-            color = Color.White,
+            color = theme.textPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -957,6 +1091,9 @@ private fun EditBioDialog(
 private fun ProfileStat(
     value: String,
     label: String,
+    valueColor: Color = Color.White,
+    labelColor: Color = MiniVidsColors.TextSecondary,
+    shadow: Shadow? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -965,19 +1102,25 @@ private fun ProfileStat(
     ) {
         Text(
             text = value,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.2).sp,
-            textAlign = TextAlign.Center,
+            style = TextStyle(
+                color = valueColor,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp,
+                textAlign = TextAlign.Center,
+                shadow = shadow
+            ),
             maxLines = 1,
             softWrap = false
         )
         Text(
             text = label,
-            color = MiniVidsColors.TextSecondary,
-            fontSize = 11.sp,
-            textAlign = TextAlign.Center,
+            style = TextStyle(
+                color = labelColor,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                shadow = shadow
+            ),
             maxLines = 1,
             softWrap = false
         )
@@ -989,10 +1132,13 @@ private fun ProfileTabItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    activeColor: Color = Color.White,
+    indicatorColor: Color = Color.White,
+    inactiveColor: Color = MiniVidsColors.TextMuted,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tint = if (selected) Color.White else MiniVidsColors.TextMuted
+    val tint = if (selected) activeColor else inactiveColor
     Column(
         modifier = modifier
             .clickable(onClick = onClick)
@@ -1022,9 +1168,9 @@ private fun ProfileTabItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.45f)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (selected) Color.White else Color.Transparent)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(if (selected) indicatorColor else Color.Transparent)
         )
     }
 }
