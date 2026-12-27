@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "439481147682",
+    "project_id": "planning-with-ai-84dc8",
+    "storage_bucket": "planning-with-ai-84dc8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:439481147682:android:dc4043f6392653b1a6057b",
+        "android_client_info": {
+          "package_name": "com.kingfebri.febritok.minivids"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGF3mEQKYC1Or1uf1S-Cu6eugCF50OdaY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
