@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -44,6 +45,7 @@ import com.kingfebri.febritok.minivids.ui.AppTab
 import com.kingfebri.febritok.minivids.ui.MainViewModel
 import com.kingfebri.febritok.minivids.ui.components.BottomNavBar
 import com.kingfebri.febritok.minivids.ui.screens.ChatScreen
+import com.kingfebri.febritok.minivids.ui.screens.ProfileScreen
 import com.kingfebri.febritok.minivids.ui.screens.SettingsScreen
 import com.kingfebri.febritok.minivids.ui.screens.VideoFeedScreen
 import com.kingfebri.febritok.minivids.ui.screens.VideoListScreen
@@ -73,16 +75,32 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
     val activityContext = LocalContext.current
     var transientMessage by remember { mutableStateOf<String?>(null) }
 
-    val localVideoPicker = rememberLauncherForActivityResult(
+    // Gallery video picker (zero technical labels exposed)
+    val galleryVideoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            viewModel.addLocalVideos(uris)
+            viewModel.addGalleryVideos(uris)
         }
     }
 
-    val openLocalPicker = {
-        localVideoPicker.launch(arrayOf("video/*"))
+    // Profile photo picker from phone gallery
+    val profilePhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.updateProfilePhoto(uri)
+        }
+    }
+
+    val openGalleryVideoPicker = {
+        galleryVideoPicker.launch(arrayOf("video/*"))
+    }
+
+    val openProfilePhotoPicker = {
+        profilePhotoPicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
     }
 
     // Pause/resume single ExoPlayer safely with Activity lifecycle
@@ -111,7 +129,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
 
     LaunchedEffect(transientMessage) {
         if (transientMessage != null) {
-            delay(2_800)
+            delay(2_400)
             transientMessage = null
         }
     }
@@ -136,29 +154,17 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onTargetPageConsumed = { viewModel.consumeTargetPageIndex() },
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onToggleLike = { viewModel.toggleLike(it) },
+                            onOpenComments = { viewModel.openCommentsSheet(it) },
+                            onDismissComments = { viewModel.closeCommentsSheet() },
+                            onSendComment = { viewModel.sendComment(it) },
+                            onOpenCreatorProfile = { viewModel.openCreatorProfile(it) },
+                            onOpenOwnProfile = { viewModel.selectTab(AppTab.PROFILE) },
                             onToggleSaveOffline = { viewModel.toggleSaveOffline(it) },
                             onToggleMute = { viewModel.toggleMute() },
                             onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
-                            onPickLocalVideos = openLocalPicker,
+                            onPickGalleryVideo = openGalleryVideoPicker,
                             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                             onShowMessage = { transientMessage = it }
-                        )
-                    }
-
-                    AppTab.OFFLINE -> {
-                        VideoListScreen(
-                            title = "Offline & Lokal HP",
-                            subtitle = "${uiState.offlineVideos.size} video siap diputar tanpa internet",
-                            emptyMessage = "Belum ada video offline atau lokal HP.\nPilih video dari memori HP atau simpan video saat online.",
-                            videos = uiState.offlineVideos,
-                            likedIds = uiState.likedIds,
-                            cachedUrls = uiState.cachedVideoUrls,
-                            isOfflineTab = true,
-                            cacheSizeBytes = uiState.cacheSizeBytes,
-                            onPlayVideo = { viewModel.openVideoInFeed(it) },
-                            onToggleLike = { viewModel.toggleLike(it) },
-                            onToggleOffline = { viewModel.toggleSaveOffline(it) },
-                            onPickLocalVideos = openLocalPicker
                         )
                     }
 
@@ -175,11 +181,10 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                     AppTab.FAVORITES -> {
                         VideoListScreen(
                             title = "Favorit",
-                            subtitle = "${uiState.favoriteVideos.size} video disukai secara lokal",
-                            emptyMessage = "Belum ada video favorit.\nTekan ikon hati pada video yang kamu suka.",
+                            subtitle = "${uiState.favoriteVideos.size} video disukai",
+                            emptyMessage = "Belum ada video favorit.\nKetuk ikon hati di feed.",
                             videos = uiState.favoriteVideos,
                             likedIds = uiState.likedIds,
-                            cachedUrls = uiState.cachedVideoUrls,
                             isOfflineTab = false,
                             cacheSizeBytes = uiState.cacheSizeBytes,
                             onPlayVideo = { viewModel.openVideoInFeed(it) },
@@ -188,12 +193,29 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                         )
                     }
 
+                    AppTab.PROFILE -> {
+                        ProfileScreen(
+                            uiState = uiState,
+                            onPickProfilePhoto = openProfilePhotoPicker,
+                            onPickGalleryVideo = openGalleryVideoPicker,
+                            onSignInWithGoogle = { viewModel.signInWithGoogle(activityContext) },
+                            onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
+                            onBackFromCreator = {
+                                viewModel.closeCreatorProfileToOwn()
+                                viewModel.selectTab(AppTab.HOME)
+                            },
+                            onPlayVideo = { viewModel.openVideoInFeed(it) },
+                            onRemoveSavedOrVideo = { viewModel.toggleSaveOffline(it) }
+                        )
+                    }
+
                     AppTab.SETTINGS -> {
                         SettingsScreen(
                             uiState = uiState,
+                            onBack = { viewModel.selectTab(AppTab.PROFILE) },
                             onSaveApiUrl = { viewModel.updateApiUrlAndRefresh(it) },
                             onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
-                            onPickLocalVideos = openLocalPicker,
+                            onPickGalleryVideo = openGalleryVideoPicker,
                             onSignInWithGoogle = { viewModel.signInWithGoogle(activityContext) },
                             onSignOut = { viewModel.signOut() },
                             onSaveGoogleClientId = { viewModel.updateGoogleWebClientId(it) },
@@ -206,7 +228,8 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
 
             BottomNavBar(
                 currentTab = uiState.currentTab,
-                onSelectTab = { viewModel.selectTab(it) }
+                onSelectTab = { viewModel.selectTab(it) },
+                onPickGalleryVideo = openGalleryVideoPicker
             )
         }
 

@@ -22,11 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,13 +55,12 @@ fun VideoListScreen(
     emptyMessage: String,
     videos: List<VideoItem>,
     likedIds: Set<String>,
-    cachedUrls: Set<String>,
     isOfflineTab: Boolean,
     cacheSizeBytes: Long,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleLike: (VideoItem) -> Unit,
     onToggleOffline: (VideoItem) -> Unit,
-    onPickLocalVideos: (() -> Unit)? = null,
+    onPickGalleryVideo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -108,9 +106,9 @@ fun VideoListScreen(
             }
         }
 
-        if (isOfflineTab && onPickLocalVideos != null) {
+        if (isOfflineTab && onPickGalleryVideo != null) {
             Button(
-                onClick = onPickLocalVideos,
+                onClick = onPickGalleryVideo,
                 colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
@@ -118,9 +116,9 @@ fun VideoListScreen(
                     .padding(horizontal = 18.dp, vertical = 4.dp)
                     .padding(bottom = 10.dp)
             ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Pilih Video dari Memori HP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Pilih Video", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
 
@@ -135,10 +133,10 @@ fun VideoListScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = if (isOfflineTab) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
+                        imageVector = Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
                         tint = MiniVidsColors.TextMuted,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(46.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
@@ -158,7 +156,6 @@ fun VideoListScreen(
             ) {
                 items(videos, key = { it.id }) { video ->
                     val isLiked = video.id in likedIds
-                    val isCached = video.isLocal || video.videoUrl in cachedUrls
 
                     Row(
                         modifier = Modifier
@@ -216,22 +213,13 @@ fun VideoListScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (isCached) {
-                                Spacer(modifier = Modifier.height(5.dp))
-                                Text(
-                                    text = if (video.isLocal) "Video Lokal HP" else "Tersedia Offline",
-                                    color = MiniVidsColors.AccentCyan,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                         }
 
                         if (isOfflineTab) {
                             IconButton(onClick = { onToggleOffline(video) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = if (video.isLocal) "Hapus dari Daftar" else "Hapus Cache",
+                                    contentDescription = "Hapus",
                                     tint = MiniVidsColors.TextSecondary
                                 )
                             }

@@ -3,6 +3,7 @@ package com.kingfebri.febritok.minivids.data.local
 import android.content.Context
 import com.kingfebri.febritok.minivids.data.model.AuthUser
 import com.kingfebri.febritok.minivids.data.model.ChatMessage
+import com.kingfebri.febritok.minivids.data.model.VideoComment
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 
 class AppPreferences(context: Context) {
@@ -22,6 +23,18 @@ class AppPreferences(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_GOOGLE_WEB_CLIENT_ID, value.trim()).apply()
         }
+
+    var profilePhotoPath: String
+        get() = prefs.getString(KEY_PROFILE_PHOTO_PATH, "").orEmpty()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_PROFILE_PHOTO_PATH, value)
+                .putLong(KEY_PROFILE_PHOTO_VERSION, System.currentTimeMillis())
+                .apply()
+        }
+
+    val profilePhotoVersion: Long
+        get() = prefs.getLong(KEY_PROFILE_PHOTO_VERSION, 0L)
 
     var isMuted: Boolean
         get() = prefs.getBoolean(KEY_MUTED, false)
@@ -84,10 +97,26 @@ class AppPreferences(context: Context) {
             .apply()
     }
 
+    fun getCachedComments(videoId: String): List<VideoComment> {
+        val raw = prefs.getString("${KEY_COMMENT_CACHE_PREFIX}${videoId.hashCode()}", "").orEmpty()
+        return VideoComment.listFromJsonString(raw)
+    }
+
+    fun saveCachedComments(videoId: String, comments: List<VideoComment>) {
+        prefs.edit()
+            .putString(
+                "${KEY_COMMENT_CACHE_PREFIX}${videoId.hashCode()}",
+                VideoComment.listToJsonString(comments.takeLast(150))
+            )
+            .apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "minivids_febritok_prefs"
         private const val KEY_API_URL = "api_url"
         private const val KEY_GOOGLE_WEB_CLIENT_ID = "google_web_client_id"
+        private const val KEY_PROFILE_PHOTO_PATH = "profile_photo_path"
+        private const val KEY_PROFILE_PHOTO_VERSION = "profile_photo_version"
         private const val KEY_MUTED = "is_muted"
         private const val KEY_LIKED_IDS = "liked_video_ids"
         private const val KEY_SAVED_OFFLINE_IDS = "saved_offline_ids"
@@ -95,5 +124,6 @@ class AppPreferences(context: Context) {
         private const val KEY_LOCAL_VIDEOS = "local_videos_json"
         private const val KEY_AUTH_USER = "auth_user_json"
         private const val KEY_CHAT_CACHE_PREFIX = "chat_cache_"
+        private const val KEY_COMMENT_CACHE_PREFIX = "comment_cache_"
     }
 }

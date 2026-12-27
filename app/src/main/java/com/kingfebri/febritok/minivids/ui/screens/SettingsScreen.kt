@@ -15,23 +15,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,14 +58,16 @@ import androidx.compose.ui.unit.sp
 import com.kingfebri.febritok.minivids.R
 import com.kingfebri.febritok.minivids.data.cache.MediaCacheManager
 import com.kingfebri.febritok.minivids.ui.MainUiState
+import com.kingfebri.febritok.minivids.ui.components.ProfileAvatar
 import com.kingfebri.febritok.minivids.ui.theme.MiniVidsColors
 
 @Composable
 fun SettingsScreen(
     uiState: MainUiState,
+    onBack: () -> Unit,
     onSaveApiUrl: (String) -> Unit,
     onRefresh: () -> Unit,
-    onPickLocalVideos: () -> Unit,
+    onPickGalleryVideo: () -> Unit,
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit,
     onSaveGoogleClientId: (String) -> Unit,
@@ -95,38 +97,40 @@ fun SettingsScreen(
             .background(MiniVidsColors.Background)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Brand Header
+        // Header with Back Arrow
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             Image(
                 painter = painterResource(id = R.drawable.ic_logo_febri_tok),
                 contentDescription = "FEBRI TOK",
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(0.5.dp, MiniVidsColors.Border, RoundedCornerShape(14.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.5.dp, MiniVidsColors.Border, RoundedCornerShape(10.dp))
             )
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = stringResource(R.string.app_name),
+                    text = "Setelan",
                     color = MiniVidsColors.TextPrimary,
-                    fontSize = 22.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "API / Setelan & Akun  •  v1.1.0",
-                    color = MiniVidsColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = if (uiState.isOnline) "Koneksi: Online" else "Koneksi: Offline",
+                    text = "${stringResource(R.string.app_name)}  •  ${if (uiState.isOnline) "Online" else "Offline"}",
                     color = if (uiState.isOnline) MiniVidsColors.AccentCyan else MiniVidsColors.AccentRed,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
@@ -144,13 +148,11 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountCircle,
-                        contentDescription = null,
-                        tint = MiniVidsColors.AccentCyan,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
+                    ProfileAvatar(
+                        photoPath = uiState.profilePhotoPath,
+                        photoVersion = uiState.profilePhotoVersion,
+                        size = 44.dp,
+                        borderColor = MiniVidsColors.AccentCyan
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -183,7 +185,7 @@ fun SettingsScreen(
                 }
             } else {
                 Text(
-                    text = "Masuk atau daftar dengan akun Google menggunakan Android Credential Manager / Firebase Auth.",
+                    text = "Masuk dengan akun Google untuk komentar dan chat.",
                     color = MiniVidsColors.TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -205,7 +207,7 @@ fun SettingsScreen(
                     } else {
                         Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Login / Daftar dengan Google", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Masuk dengan Google", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
@@ -213,9 +215,9 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             val statusText = when {
-                uiState.isFirebaseConfigured -> "Status: Firebase aktif (Auth + Chat siap)"
-                uiState.isGoogleClientIdConfigured -> "Status: Web Client ID siap (Chat butuh Firebase)"
-                else -> "Status: Belum dikonfigurasi (aman, tidak crash)"
+                uiState.isFirebaseConfigured -> "Firebase terhubung"
+                uiState.isGoogleClientIdConfigured -> "Web Client ID siap"
+                else -> "Belum dikonfigurasi"
             }
             Text(
                 text = statusText,
@@ -224,14 +226,14 @@ fun SettingsScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedTextField(
                 value = clientIdInput,
                 onValueChange = { clientIdInput = it },
                 placeholder = {
                     Text(
-                        "Web Client ID OAuth (opsional)",
+                        "Web Client ID (opsional)",
                         color = MiniVidsColors.TextMuted,
                         fontSize = 12.sp
                     )
@@ -249,60 +251,39 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = { onSaveGoogleClientId(clientIdInput) }) {
-                    Text("Simpan Web Client ID", color = MiniVidsColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Simpan", color = MiniVidsColors.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-
-            Text(
-                text = "Panduan singkat konfigurasi:\n1. Letakkan google-services.json di folder app/.\n2. Aktifkan Authentication (Google) & Cloud Firestore di Firebase Console.\n3. Tambahkan SHA-1 keystore ke pengaturan aplikasi Android di Firebase.",
-                color = MiniVidsColors.TextMuted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MiniVidsColors.Background)
-                    .padding(10.dp)
-            )
         }
 
-        // Local Device Video Picker Card
-        SettingsCard(title = "Video Lokal HP") {
+        // Gallery Video Picker Card (clean non-technical wording)
+        SettingsCard(title = "Galeri Video") {
             Text(
-                text = "Pilih video langsung dari penyimpanan HP untuk diputar di FEBRI TOK tanpa internet (${uiState.localVideos.size} video lokal tersimpan di daftar).",
+                text = "Tambahkan video pilihan langsung dari galeri ke feed.",
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
             )
             Spacer(modifier = Modifier.height(10.dp))
             Button(
-                onClick = onPickLocalVideos,
+                onClick = onPickGalleryVideo,
                 colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Pilih Video dari HP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Pilih Video", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
 
         // Server API JSON Configuration Card
-        SettingsCard(title = "Server API Video (JSON)") {
-            Text(
-                text = "Mendukung array JSON, objek terbungkus (videos/data/items/results/feed), dan variasi field umum (video_url, url, src, stream_url, media_url).",
-                color = MiniVidsColors.TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
+        SettingsCard(title = "Sumber Feed (API JSON)") {
             OutlinedTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
@@ -360,24 +341,15 @@ fun SettingsScreen(
                 ) {
                     Icon(
                         Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
+                        contentDescription = "Muat Ulang",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Refresh", color = Color.White, fontSize = 13.sp)
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = "Contoh Format JSON Fleksibel:",
-                color = MiniVidsColors.TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "[\n  {\n    \"id\": \"1\",\n    \"title\": \"Judul Video\",\n    \"author\": \"kingfebri\",\n    \"video_url\": \"https://.../video.mp4\",\n    \"tag\": \"hiburan\"\n  }\n]",
                 color = MiniVidsColors.AccentCyan,
@@ -393,7 +365,7 @@ fun SettingsScreen(
         }
 
         // Offline Cache Card
-        SettingsCard(title = "Auto-Cache Offline") {
+        SettingsCard(title = "Penyimpanan Cache") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -401,13 +373,13 @@ fun SettingsScreen(
             ) {
                 Column {
                     Text(
-                        text = "Penyimpanan Cache Internal",
+                        text = "Ruang Terpakai",
                         color = MiniVidsColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${uiState.offlineVideos.size} video siap offline  •  Maks. 250 MB",
+                        text = "Maks. 250 MB",
                         color = MiniVidsColors.TextSecondary,
                         fontSize = 11.sp
                     )
@@ -435,7 +407,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Bersihkan Cache Streaming",
+                    text = "Bersihkan Cache",
                     color = MiniVidsColors.AccentRed,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -443,7 +415,7 @@ fun SettingsScreen(
         }
 
         // Player Preferences Card
-        SettingsCard(title = "Pemutar Video") {
+        SettingsCard(title = "Pemutar") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -451,15 +423,10 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Bisukan Suara (Mute)",
+                        text = "Bisukan Suara",
                         color = MiniVidsColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Simpan preferensi audio saat membuka feed.",
-                        color = MiniVidsColors.TextSecondary,
-                        fontSize = 11.sp
                     )
                 }
                 Switch(
@@ -482,14 +449,7 @@ fun SettingsScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "ID: com.kingfebri.febritok.minivids",
-                color = MiniVidsColors.TextMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "FEBRI TOK  •  Watermark: KING FEBRI",
+                text = "FEBRI TOK  •  KING FEBRI",
                 color = MiniVidsColors.TextMuted,
                 fontSize = 11.sp
             )
@@ -503,7 +463,7 @@ fun SettingsScreen(
             title = { Text("Bersihkan Cache?", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Semua video streaming yang tersimpan di cache internal akan dihapus. File video lokal di HP tetap aman.",
+                    "Video tersimpan di cache akan dibersihkan.",
                     color = MiniVidsColors.TextSecondary,
                     fontSize = 13.sp
                 )

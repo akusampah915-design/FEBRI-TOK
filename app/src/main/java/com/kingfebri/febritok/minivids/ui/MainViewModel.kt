@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,10 +21,13 @@ import com.kingfebri.febritok.minivids.data.auth.AuthManager
 import com.kingfebri.febritok.minivids.data.auth.AuthResult
 import com.kingfebri.febritok.minivids.data.cache.MediaCacheManager
 import com.kingfebri.febritok.minivids.data.chat.ChatRepository
+import com.kingfebri.febritok.minivids.data.comments.CommentRepository
 import com.kingfebri.febritok.minivids.data.local.AppPreferences
+import com.kingfebri.febritok.minivids.data.local.ProfilePhotoManager
 import com.kingfebri.febritok.minivids.data.model.AuthUser
 import com.kingfebri.febritok.minivids.data.model.ChatMessage
 import com.kingfebri.febritok.minivids.data.model.ChatThread
+import com.kingfebri.febritok.minivids.data.model.VideoComment
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.data.network.NetworkUtils
 import com.kingfebri.febritok.minivids.data.network.VideoApiClient
@@ -41,9 +43,9 @@ import kotlinx.coroutines.withContext
 
 enum class AppTab(val label: String) {
     HOME("Beranda"),
-    OFFLINE("Offline"),
     CHAT("Chat"),
     FAVORITES("Favorit"),
+    PROFILE("Profil"),
     SETTINGS("Setelan")
 }
 
@@ -69,11 +71,20 @@ data class MainUiState(
     val playbackError: String? = null,
     val activeVideoId: String? = null,
     val targetPageIndex: Int? = null,
-    // Auth state
+    // Auth & profile photo
     val authUser: AuthUser? = null,
     val isAuthBusy: Boolean = false,
     val isFirebaseConfigured: Boolean = false,
     val isGoogleClientIdConfigured: Boolean = false,
+    val profilePhotoPath: String = "",
+    val profilePhotoVersion: Long = 0L,
+    val viewedCreatorName: String? = null,
+    // Comments state
+    val commentsSheetVideo: VideoItem? = null,
+    val activeComments: List<VideoComment> = emptyList(),
+    val commentCounts: Map<String, Int> = emptyMap(),
+    val isSendingComment: Boolean = false,
+    val commentErrorNote: String? = null,
     // Chat state
     val chatThreads: List<ChatThread> = ChatRepository.defaultThreads(),
     val activeChatThread: ChatThread? = null,
@@ -88,6 +99,13 @@ data class MainUiState(
 
     val favoriteVideos: List<VideoItem>
         get() = allKnownVideos.filter { it.id in likedIds }
+
+    val ownProfileName: String
+        get() = authUser?.displayName?.takeIf { it.isNotBlank() } ?: "KING FEBRI"
+
+    val ownHandle: String
+        get() = authUser?.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+            ?: "kingfebri"
 }
 
 @OptIn(UnstableApi::class)
@@ -108,7 +126,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isGoogleClientIdConfigured = AuthManager.resolveWebClientId(
                 appContext,
                 prefs.googleWebClientId
-            ).isNotEmpty()
+            ).isNotEmpty(),
+            profilePhotoPath = prefs.profilePhotoPath,
+            profilePhotoVersion = prefs.profilePhotoVersion
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -121,6 +141,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val downloadJobs = mutableMapOf<String, Job>()
     private var threadsListener: ListenerRegistration? = null
     private var messagesListener: ListenerRegistration? = null
+    private var commentsListener: ListenerRegistration? = null
+    private var activeCountListener: ListenerRegistration? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -143,8 +165,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         override fun onPlayerError(error: PlaybackException) {
             val isLocal = currentLoadedUrl?.let { MediaCacheManager.isLocalUri(it) } == true
             val msg = when {
-                isLocal -> "File video lokal tidak dapat diakses atau format tidak didukung."
-                !NetworkUtils.isOnline(appContext) -> "Offline — video ini belum tersimpan di cache"
+                isLocal -> "Video ini tidak dapat diputar."
+                !NetworkUtils.isOnline(appContext) -> "Tidak ada koneksi internet"
                 else -> "Video gagal diputar. Geser atau coba lagi."
             }
             _uiState.update {
@@ -213,19 +235,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (prefs.apiUrl.isNotBlank() && online) {
                 refreshVideos(showSuccessToast = false)
             } else if (!online && combined.isNotEmpty()) {
-                fallbackToCachedVideos("Mode offline aktif — menampilkan video cache & lokal HP")
+                fallbackToCachedVideos("Mode offline")
             }
         }
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(currentTab = tab) }
+        _uiState.update {
+            it.copy(
+                currentTab = tab,
+                viewedCreatorName = if (tab == AppTab.PROFILE) null else it.viewedCreatorName
+            )
+        }
         if (tab != AppTab.HOME) {
             pausePlayback()
         } else {
             refreshCacheIndex()
         }
-        if (tab == AppTab.CHAT) {
+        if (tab == AppTab.CHAT || tab == AppTab.PROFILE || tab == AppTab.SETTINGS) {
             _uiState.update {
                 it.copy(
                     isOnline = NetworkUtils.isOnline(appContext),
@@ -235,12 +262,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openCreatorProfile(authorName: String) {
+        val clean = authorName.trim().removePrefix("@")
+        val own = _uiState.value.ownHandle
+        val isSelf = clean.equals(own, ignoreCase = true) ||
+            clean.equals(_uiState.value.ownProfileName, ignoreCase = true) ||
+            clean.equals("Saya", ignoreCase = true) ||
+            clean.equals("lokal", ignoreCase = true)
+        pausePlayback()
+        _uiState.update {
+            it.copy(
+                currentTab = AppTab.PROFILE,
+                viewedCreatorName = if (isSelf) null else clean
+            )
+        }
+    }
+
+    fun closeCreatorProfileToOwn() {
+        _uiState.update { it.copy(viewedCreatorName = null) }
+    }
+
     fun updateApiUrlAndRefresh(newUrl: String) {
         val cleaned = newUrl.trim()
         prefs.apiUrl = cleaned
         _uiState.update { it.copy(apiUrl = cleaned) }
         if (cleaned.isEmpty()) {
-            showMessage("URL API dikosongkan")
+            showMessage("Sumber video dikosongkan")
             return
         }
         refreshVideos(showSuccessToast = true)
@@ -252,12 +299,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isOnline = online) }
 
         if (url.isEmpty()) {
-            showMessage("Masukkan URL API JSON atau pilih video lokal dari HP")
+            showMessage("Tambahkan tautan sumber di Setelan atau pilih video dari galeri")
             return
         }
 
         if (!online) {
-            fallbackToCachedVideos("Sedang offline — menampilkan video cache & lokal HP")
+            fallbackToCachedVideos("Mode offline")
             return
         }
 
@@ -283,13 +330,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     refreshCacheIndex()
                     if (showSuccessToast) {
-                        showMessage("${fetched.size} video berhasil dimuat dari server")
+                        showMessage("Feed diperbarui")
                     }
                 },
-                onFailure = { error ->
+                onFailure = {
                     _uiState.update { it.copy(isLoading = false) }
-                    val detail = error.localizedMessage ?: "Gagal terhubung ke server API"
-                    fallbackToCachedVideos("API gagal ($detail) — beralih ke cache & lokal HP")
+                    fallbackToCachedVideos("Menampilkan video tersimpan")
                 }
             )
         }
@@ -329,9 +375,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addLocalVideos(uris: List<Uri>) {
+    /**
+     * Adds gallery videos cleanly with NO technical labels, folder paths, or raw filenames.
+     */
+    fun addGalleryVideos(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
+            val authorName = _uiState.value.ownHandle
             val added = withContext(Dispatchers.IO) {
                 val resolver = appContext.contentResolver
                 uris.mapIndexed { idx, uri ->
@@ -341,15 +391,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             Intent.FLAG_GRANT_READ_URI_PERMISSION
                         )
                     } catch (_: Exception) {
-                        // Some document providers don't support persistable flags
+                        // Some gallery providers do not support persistable flags
                     }
-                    val displayName = resolveDisplayName(uri, idx)
                     VideoItem(
-                        id = "local_${uri.toString().hashCode()}",
-                        title = displayName,
-                        author = _uiState.value.authUser?.displayName ?: "Lokal HP",
+                        id = "gal_${uri.toString().hashCode()}",
+                        title = if (uris.size > 1) "Momen ${idx + 1}" else "FEBRI TOK",
+                        author = authorName,
                         videoUrl = uri.toString(),
-                        tag = "Lokal",
+                        tag = "fyp",
                         isLocal = true
                     )
                 }
@@ -369,36 +418,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     allKnownVideos = updatedKnown,
                     videos = updatedFeed,
                     currentTab = AppTab.HOME,
+                    viewedCreatorName = null,
                     targetPageIndex = 0
                 )
             }
             refreshCacheIndex()
-            showMessage("${added.size} video lokal ditambahkan & siap diputar offline")
-        }
-    }
-
-    private fun resolveDisplayName(uri: Uri, fallbackIndex: Int): String {
-        return try {
-            appContext.contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (nameIdx >= 0) {
-                        val raw = cursor.getString(nameIdx).orEmpty()
-                        if (raw.isNotBlank()) {
-                            return raw.substringBeforeLast(".")
-                        }
-                    }
-                }
-                null
-            } ?: "Video Lokal ${fallbackIndex + 1}"
-        } catch (_: Exception) {
-            "Video Lokal ${fallbackIndex + 1}"
+            showMessage(if (added.size > 1) "${added.size} video ditambahkan" else "Video ditambahkan")
         }
     }
 
@@ -415,7 +440,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     videos = updatedFeed
                 )
             }
-            showMessage("Referensi video lokal dihapus dari daftar")
+            showMessage("Video dihapus")
+        }
+    }
+
+    fun updateProfilePhoto(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = ProfilePhotoManager.saveProfilePhoto(appContext, uri)
+            if (savedPath != null) {
+                prefs.profilePhotoPath = savedPath
+                _uiState.update {
+                    it.copy(
+                        profilePhotoPath = savedPath,
+                        profilePhotoVersion = prefs.profilePhotoVersion
+                    )
+                }
+                showMessage("Foto profil diperbarui")
+            } else {
+                showMessage("Gagal memuat foto terpilih")
+            }
         }
     }
 
@@ -439,6 +482,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             exoPlayer.setMediaItem(MediaItem.fromUri(video.videoUrl))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
+            observeCommentCountForActiveVideo(video.id)
         } else {
             _uiState.update { it.copy(activeVideoId = video.id) }
             if (!exoPlayer.isPlaying && _uiState.value.playbackError == null) {
@@ -446,8 +490,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Light background pre-cache only for online videos
         schedulePreCache(video, nextVideo)
+    }
+
+    private fun observeCommentCountForActiveVideo(videoId: String) {
+        activeCountListener?.remove()
+        activeCountListener = null
+        val cachedCount = prefs.getCachedComments(videoId).size
+        if (cachedCount > 0) {
+            _uiState.update {
+                it.copy(commentCounts = it.commentCounts + (videoId to cachedCount))
+            }
+        }
+        if (!CommentRepository.isReady(appContext)) return
+        activeCountListener = CommentRepository.observeComments(
+            context = appContext,
+            videoId = videoId,
+            currentUserId = _uiState.value.authUser?.uid,
+            onUpdate = { list ->
+                prefs.saveCachedComments(videoId, list)
+                _uiState.update {
+                    it.copy(commentCounts = it.commentCounts + (videoId to list.size))
+                }
+            },
+            onError = { /* Keep silent on feed overlay */ }
+        )
+    }
+
+    // --- Comments Sheet ---
+
+    fun openCommentsSheet(video: VideoItem) {
+        commentsListener?.remove()
+        val cached = prefs.getCachedComments(video.id)
+        _uiState.update {
+            it.copy(
+                commentsSheetVideo = video,
+                activeComments = cached,
+                commentCounts = it.commentCounts + (video.id to cached.size),
+                commentErrorNote = null,
+                isOnline = NetworkUtils.isOnline(appContext),
+                isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
+            )
+        }
+
+        if (!CommentRepository.isReady(appContext)) return
+        commentsListener = CommentRepository.observeComments(
+            context = appContext,
+            videoId = video.id,
+            currentUserId = _uiState.value.authUser?.uid,
+            onUpdate = { comments ->
+                prefs.saveCachedComments(video.id, comments)
+                _uiState.update {
+                    it.copy(
+                        activeComments = comments,
+                        commentCounts = it.commentCounts + (video.id to comments.size),
+                        commentErrorNote = null
+                    )
+                }
+            },
+            onError = { err ->
+                _uiState.update { it.copy(commentErrorNote = err) }
+            }
+        )
+    }
+
+    fun closeCommentsSheet() {
+        commentsListener?.remove()
+        commentsListener = null
+        _uiState.update {
+            it.copy(
+                commentsSheetVideo = null,
+                activeComments = emptyList(),
+                commentErrorNote = null
+            )
+        }
+    }
+
+    fun sendComment(rawText: String) {
+        val video = _uiState.value.commentsSheetVideo ?: return
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+
+        if (!CommentRepository.isReady(appContext)) {
+            showMessage("Komentar belum terhubung")
+            return
+        }
+        if (!NetworkUtils.isOnline(appContext)) {
+            showMessage("Sedang offline")
+            return
+        }
+        val user = _uiState.value.authUser
+        if (user == null) {
+            showMessage("Masuk dengan Google untuk mengirim komentar")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSendingComment = true) }
+            val result = CommentRepository.sendComment(appContext, video.id, user, text)
+            _uiState.update { it.copy(isSendingComment = false) }
+            result.onFailure {
+                showMessage("Gagal mengirim komentar")
+            }
+        }
     }
 
     private fun schedulePreCache(current: VideoItem, next: VideoItem?) {
@@ -508,12 +653,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleLike(video: VideoItem) {
         val updated = _uiState.value.likedIds.toMutableSet()
-        val nowLiked = if (updated.contains(video.id)) {
+        if (updated.contains(video.id)) {
             updated.remove(video.id)
-            false
         } else {
             updated.add(video.id)
-            true
         }
         prefs.setLikedIds(updated)
         val mergedKnown = mergeVideoLists(listOf(video), _uiState.value.allKnownVideos)
@@ -526,7 +669,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 allKnownVideos = mergedKnown
             )
         }
-        showMessage(if (nowLiked) "Ditambahkan ke Favorit" else "Dihapus dari Favorit")
     }
 
     fun toggleSaveOffline(video: VideoItem) {
@@ -543,7 +685,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             downloadJobs[video.id]?.cancel()
             downloadJobs.remove(video.id)
             _uiState.update { it.copy(cachingProgress = it.cachingProgress - video.id) }
-            showMessage("Unduhan cache dibatalkan")
+            showMessage("Dibatalkan")
             return
         }
 
@@ -554,13 +696,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.setSavedOfflineIds(updated)
                 _uiState.update { it.copy(savedOfflineIds = updated) }
                 refreshCacheIndex()
-                showMessage("Cache offline dihapus")
+                showMessage("Dihapus dari tersimpan")
             }
             return
         }
 
         if (!NetworkUtils.isOnline(appContext)) {
-            showMessage("Tidak ada internet untuk menyimpan video")
+            showMessage("Tidak ada koneksi internet")
             return
         }
 
@@ -593,9 +735,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 refreshCacheIndex()
-                showMessage("Video tersimpan untuk ditonton offline")
+                showMessage("Disimpan untuk offline")
             } else {
-                showMessage("Gagal menyimpan cache video")
+                showMessage("Gagal menyimpan video")
             }
         }
         downloadJobs[video.id] = job
@@ -608,6 +750,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     currentTab = AppTab.HOME,
+                    viewedCreatorName = null,
                     targetPageIndex = existingIdx
                 )
             }
@@ -617,6 +760,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     videos = newFeed,
                     currentTab = AppTab.HOME,
+                    viewedCreatorName = null,
                     targetPageIndex = 0
                 )
             }
@@ -642,7 +786,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     cacheSizeBytes = 0L
                 )
             }
-            showMessage("Cache streaming dibersihkan (file lokal HP tetap aman)")
+            showMessage("Cache berhasil dibersihkan")
         }
     }
 
@@ -702,11 +846,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext)
                         )
                     }
-                    showMessage(
-                        if (result.usedFirebase) "Berhasil masuk sebagai ${result.user.displayName}"
-                        else "Akun Google terhubung (${result.user.email})"
-                    )
+                    showMessage("Masuk sebagai ${result.user.displayName}")
                     _uiState.value.activeChatThread?.let { observeMessagesForThread(it) }
+                    _uiState.value.commentsSheetVideo?.let { openCommentsSheet(it) }
                 }
                 is AuthResult.NotConfigured -> showMessage(result.message)
                 is AuthResult.Cancelled -> showMessage(result.message)
@@ -721,7 +863,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AuthManager.signOut(appContext)
             prefs.saveAuthUser(null)
             _uiState.update { it.copy(authUser = null, isAuthBusy = false) }
-            showMessage("Berhasil keluar dari akun Google")
+            showMessage("Berhasil keluar")
         }
     }
 
@@ -781,16 +923,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isEmpty()) return
 
         if (!ChatRepository.isChatBackendReady(appContext)) {
-            showMessage("Chat belum terhubung ke Firebase. Tambahkan app/google-services.json terlebih dahulu.")
+            showMessage("Chat belum terhubung ke server")
             return
         }
         if (!NetworkUtils.isOnline(appContext)) {
-            showMessage("Sedang offline — pesan tidak dapat dikirim ke server.")
+            showMessage("Sedang offline")
             return
         }
         val user = _uiState.value.authUser
         if (user == null) {
-            showMessage("Silakan Login Google terlebih dahulu untuk mengirim pesan.")
+            showMessage("Masuk dengan Google terlebih dahulu")
             return
         }
 
@@ -798,8 +940,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isSendingChat = true) }
             val result = ChatRepository.sendMessage(appContext, thread, user, text)
             _uiState.update { it.copy(isSendingChat = false) }
-            result.onFailure { err ->
-                showMessage("Gagal mengirim pesan: ${err.localizedMessage ?: "error server"}")
+            result.onFailure {
+                showMessage("Gagal mengirim pesan")
             }
         }
     }
@@ -815,6 +957,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         threadsListener?.remove()
         messagesListener?.remove()
+        commentsListener?.remove()
+        activeCountListener?.remove()
         preCacheJob?.cancel()
         downloadJobs.values.forEach { it.cancel() }
         downloadJobs.clear()

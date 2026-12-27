@@ -33,18 +33,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,6 +88,8 @@ import androidx.media3.ui.PlayerView
 import com.kingfebri.febritok.minivids.R
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.ui.MainUiState
+import com.kingfebri.febritok.minivids.ui.components.CommentsBottomSheet
+import com.kingfebri.febritok.minivids.ui.components.ProfileAvatar
 import com.kingfebri.febritok.minivids.ui.theme.MiniVidsColors
 import kotlinx.coroutines.delay
 
@@ -100,10 +102,15 @@ fun VideoFeedScreen(
     onTargetPageConsumed: () -> Unit,
     onTogglePlayPause: () -> Boolean,
     onToggleLike: (VideoItem) -> Unit,
+    onOpenComments: (VideoItem) -> Unit,
+    onDismissComments: () -> Unit,
+    onSendComment: (String) -> Unit,
+    onOpenCreatorProfile: (String) -> Unit,
+    onOpenOwnProfile: () -> Unit,
     onToggleSaveOffline: (VideoItem) -> Unit,
     onToggleMute: () -> Unit,
     onRefresh: () -> Unit,
-    onPickLocalVideos: () -> Unit,
+    onPickGalleryVideo: () -> Unit,
     onOpenSettings: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -117,7 +124,7 @@ fun VideoFeedScreen(
             isLoading = uiState.isLoading,
             isOffline = !uiState.isOnline,
             onRefresh = onRefresh,
-            onPickLocalVideos = onPickLocalVideos,
+            onPickGalleryVideo = onPickGalleryVideo,
             onOpenSettings = onOpenSettings,
             modifier = modifier
         )
@@ -173,15 +180,17 @@ fun VideoFeedScreen(
     ) {
         VerticalPager(
             state = pagerState,
-            beyondViewportPageCount = 0, // Light RAM usage for vivo Y18
+            beyondViewportPageCount = 0, // Keeps RAM ultra light on vivo Y18
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val video = videos[page]
             val isActivePage = page == pagerState.settledPage
             val isLiked = video.id in uiState.likedIds
-            val isCached = video.isLocal || video.videoUrl in uiState.cachedVideoUrls
-            val isSaved = video.isLocal || video.id in uiState.savedOfflineIds
+            val isSaved = video.id in uiState.savedOfflineIds
             val cacheProgress = uiState.cachingProgress[video.id]
+            val commentCount = uiState.commentCounts[video.id] ?: 0
+            val isOwnAuthor = video.isLocal ||
+                video.author.removePrefix("@").equals(uiState.ownHandle, ignoreCase = true)
 
             Box(
                 modifier = Modifier
@@ -238,26 +247,28 @@ fun VideoFeedScreen(
                     }
                 }
 
+                // Soft bottom scrim for crisp caption & icon legibility
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp)
+                        .height(250.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xCC000000))
+                                colors = listOf(Color.Transparent, Color(0xC2000000))
                             )
                         )
                 )
 
+                // Soft top scrim for watermark legibility
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(100.dp)
+                        .height(92.dp)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color(0x80000000), Color.Transparent)
+                                colors = listOf(Color(0x70000000), Color.Transparent)
                             )
                         )
                 )
@@ -282,7 +293,7 @@ fun VideoFeedScreen(
                         .padding(start = 16.dp, top = 14.dp)
                 )
 
-                // Top-right compact offline indicator + quick local video picker + refresh
+                // Minimal top-right controls (no noisy labels)
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -291,44 +302,21 @@ fun VideoFeedScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (uiState.isOfflineMode || !uiState.isOnline) {
-                        Row(
+                    if (!uiState.isOnline) {
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x99000000))
-                                .border(0.5.dp, Color(0x44FFFFFF), RoundedCornerShape(50))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x66000000)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.WifiOff,
-                                contentDescription = "Mode Offline",
+                                contentDescription = "Offline",
                                 tint = MiniVidsColors.AccentCyan,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Offline",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                    }
-
-                    IconButton(
-                        onClick = onPickLocalVideos,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x66000000))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = "Pilih Video HP",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
 
                     IconButton(
@@ -336,7 +324,7 @@ fun VideoFeedScreen(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color(0x66000000))
+                            .background(Color(0x55000000))
                     ) {
                         if (uiState.isLoading) {
                             CircularProgressIndicator(
@@ -347,7 +335,7 @@ fun VideoFeedScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
+                                contentDescription = "Muat Ulang",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -383,7 +371,7 @@ fun VideoFeedScreen(
                         strokeWidth = 2.5.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(38.dp)
+                            .size(36.dp)
                     )
                 }
 
@@ -395,116 +383,109 @@ fun VideoFeedScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(70.dp)
                             .clip(CircleShape)
-                            .background(Color(0x88000000)),
+                            .background(Color(0x80000000)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (lastTapWasPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                     }
                 }
 
-                // Bottom-left creator, caption, tag overlay
+                // Bottom-left clean creator overlay (tappable to open Profile)
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, end = 88.dp, bottom = 22.dp)
+                        .padding(start = 16.dp, end = 86.dp, bottom = 22.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_logo_febri_tok),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, Color(0x88FFFFFF), CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onOpenCreatorProfile(video.author) }
+                    ) {
                         Text(
                             text = "@${video.author.removePrefix("@")}",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 4f)
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = video.title,
-                        color = Color(0xF0FFFFFF),
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
+                        style = TextStyle(
+                            color = Color(0xF2FFFFFF),
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 4f)
+                        ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "#${video.tag.removePrefix("#")}",
-                            color = Color.White,
-                            fontSize = 11.sp,
+                    Text(
+                        text = "#${video.tag.removePrefix("#")}",
+                        style = TextStyle(
+                            color = Color(0xCCFFFFFF),
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0x55000000))
-                                .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                            shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 3f)
                         )
-
-                        if (isCached) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x3325F4EE))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (video.isLocal) Icons.Rounded.FolderOpen else Icons.Rounded.Bookmark,
-                                    contentDescription = null,
-                                    tint = MiniVidsColors.AccentCyan,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (video.isLocal) "Lokal HP" else "Cache Siap",
-                                    color = MiniVidsColors.AccentCyan,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
 
-                // Bottom-right vertical TikTok action rail
+                // Right-side clean vertical TikTok action rail
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 12.dp, bottom = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    // Clickable Creator Avatar
+                    ProfileAvatar(
+                        photoPath = uiState.profilePhotoPath,
+                        photoVersion = uiState.profilePhotoVersion,
+                        size = 46.dp,
+                        borderColor = Color.White,
+                        borderWidth = 1.5.dp,
+                        useCustomPhoto = isOwnAuthor,
+                        onClick = { onOpenCreatorProfile(video.author) }
+                    )
+
+                    // Like
                     FeedActionButton(
                         icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        label = if (isLiked) "Favorit" else "Suka",
+                        label = null,
                         tint = if (isLiked) MiniVidsColors.AccentRed else Color.White,
                         onClick = { onToggleLike(video) }
                     )
 
+                    // Comment button (count shown only when > 0, clean icon when 0)
+                    FeedActionButton(
+                        icon = Icons.Rounded.ChatBubble,
+                        label = if (commentCount > 0) commentCount.toString() else null,
+                        tint = Color.White,
+                        onClick = { onOpenComments(video) }
+                    )
+
+                    // Save for offline (only on streaming videos)
                     if (!video.isLocal) {
                         if (cacheProgress != null) {
                             Column(
@@ -513,50 +494,51 @@ fun VideoFeedScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x88000000)),
+                                        .background(Color(0x70000000)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     CircularProgressIndicator(
                                         progress = { cacheProgress },
                                         color = MiniVidsColors.AccentCyan,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(30.dp)
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = "${(cacheProgress * 100).toInt()}%",
                                     color = MiniVidsColors.AccentCyan,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         } else {
                             FeedActionButton(
-                                icon = if (isSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                label = if (isSaved) "Tersimpan" else "Offline",
+                                icon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                label = null,
                                 tint = if (isSaved) MiniVidsColors.AccentCyan else Color.White,
                                 onClick = { onToggleSaveOffline(video) }
                             )
                         }
                     }
 
+                    // Mute / Unmute
                     FeedActionButton(
                         icon = if (uiState.isMuted) {
                             Icons.AutoMirrored.Rounded.VolumeOff
                         } else {
                             Icons.AutoMirrored.Rounded.VolumeUp
                         },
-                        label = if (uiState.isMuted) "Bisu" else "Suara",
+                        label = null,
                         tint = Color.White,
                         onClick = onToggleMute
                     )
 
+                    // Share
                     FeedActionButton(
                         icon = Icons.Rounded.Share,
-                        label = "Bagikan",
+                        label = null,
                         tint = Color.White,
                         onClick = { infoDialogVideo = video }
                     )
@@ -564,35 +546,62 @@ fun VideoFeedScreen(
             }
         }
 
+        // Ultra-thin bottom progress line
         LinearProgressIndicator(
             progress = { playbackProgress },
             color = MiniVidsColors.AccentRed,
             trackColor = Color(0x33FFFFFF),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.5.dp)
+                .height(2.dp)
                 .align(Alignment.BottomCenter)
         )
     }
 
+    // Comments ModalBottomSheet
+    if (uiState.commentsSheetVideo != null) {
+        CommentsBottomSheet(
+            comments = uiState.activeComments,
+            isFirebaseReady = uiState.isFirebaseConfigured,
+            isOnline = uiState.isOnline,
+            isSignedIn = uiState.authUser != null,
+            isSending = uiState.isSendingComment,
+            errorNote = uiState.commentErrorNote,
+            profilePhotoPath = uiState.profilePhotoPath,
+            profilePhotoVersion = uiState.profilePhotoVersion,
+            onDismiss = onDismissComments,
+            onSendComment = onSendComment,
+            onOpenProfileOrLogin = onOpenOwnProfile
+        )
+    }
+
+    // Clean Share Dialog (never exposes content:// or raw file paths)
     infoDialogVideo?.let { video ->
-        VideoInfoDialog(
+        val hasWebLink = video.videoUrl.startsWith("http://") || video.videoUrl.startsWith("https://")
+        VideoShareDialog(
             video = video,
-            isCached = video.isLocal || video.videoUrl in uiState.cachedVideoUrls,
+            hasWebLink = hasWebLink,
             onDismiss = { infoDialogVideo = null },
             onCopyLink = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("FEBRI TOK URL", video.videoUrl))
-                onShowMessage("Link video disalin ke clipboard")
+                if (hasWebLink) {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("FEBRI TOK", video.videoUrl))
+                    onShowMessage("Tautan disalin")
+                }
                 infoDialogVideo = null
             },
             onShareLink = {
+                val shareBody = if (hasWebLink) {
+                    "${video.title} — @${video.author.removePrefix("@")}\n${video.videoUrl}"
+                } else {
+                    "${video.title} — @${video.author.removePrefix("@")} di FEBRI TOK"
+                }
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, video.title)
-                    putExtra(Intent.EXTRA_TEXT, "${video.title} - @${video.author}\n${video.videoUrl}")
+                    putExtra(Intent.EXTRA_TEXT, shareBody)
                 }
-                context.startActivity(Intent.createChooser(intent, "Bagikan video FEBRI TOK"))
+                context.startActivity(Intent.createChooser(intent, "Bagikan"))
                 infoDialogVideo = null
             }
         )
@@ -602,7 +611,7 @@ fun VideoFeedScreen(
 @Composable
 private fun FeedActionButton(
     icon: ImageVector,
-    label: String,
+    label: String?,
     tint: Color,
     onClick: () -> Unit
 ) {
@@ -614,35 +623,32 @@ private fun FeedActionButton(
             onClick = onClick
         )
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color(0x55000000)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(26.dp)
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(31.dp)
+        )
+        if (!label.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 3f)
+                ),
+                maxLines = 1
             )
         }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 
 @Composable
-private fun VideoInfoDialog(
+private fun VideoShareDialog(
     video: VideoItem,
-    isCached: Boolean,
+    hasWebLink: Boolean,
     onDismiss: () -> Unit,
     onCopyLink: () -> Unit,
     onShareLink: () -> Unit
@@ -654,7 +660,7 @@ private fun VideoInfoDialog(
         textContentColor = MiniVidsColors.TextSecondary,
         title = {
             Text(
-                text = "Info & Bagikan Video",
+                text = "Bagikan",
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp
             )
@@ -662,30 +668,21 @@ private fun VideoInfoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text = video.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(text = "Kreator: @${video.author.removePrefix("@")}", fontSize = 13.sp)
-                Text(text = "Kategori: #${video.tag.removePrefix("#")}", fontSize = 13.sp)
-                Text(
-                    text = when {
-                        video.isLocal -> "Sumber: Penyimpanan Lokal HP"
-                        isCached -> "Status: Tersedia di Cache Offline"
-                        else -> "Status: Streaming Online"
-                    },
-                    color = if (isCached) MiniVidsColors.AccentCyan else MiniVidsColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = video.videoUrl,
-                    fontSize = 11.sp,
-                    color = MiniVidsColors.TextMuted,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MiniVidsColors.Background)
-                        .padding(10.dp)
-                )
+                Text(text = "@${video.author.removePrefix("@")}  •  #${video.tag.removePrefix("#")}", fontSize = 12.sp)
+                if (hasWebLink) {
+                    Text(
+                        text = video.videoUrl,
+                        fontSize = 11.sp,
+                        color = MiniVidsColors.TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MiniVidsColors.Background)
+                            .padding(10.dp)
+                    )
+                }
             }
         },
         confirmButton = {
@@ -700,15 +697,17 @@ private fun VideoInfoDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onCopyLink) {
-                    Icon(
-                        Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        tint = MiniVidsColors.AccentCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Salin", color = MiniVidsColors.AccentCyan)
+                if (hasWebLink) {
+                    TextButton(onClick = onCopyLink) {
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = MiniVidsColors.AccentCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Salin", color = MiniVidsColors.AccentCyan)
+                    }
                 }
                 TextButton(onClick = onDismiss) {
                     Text("Tutup", color = MiniVidsColors.TextSecondary)
@@ -724,7 +723,7 @@ private fun EmptyFeedState(
     isLoading: Boolean,
     isOffline: Boolean,
     onRefresh: () -> Unit,
-    onPickLocalVideos: () -> Unit,
+    onPickGalleryVideo: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -743,7 +742,7 @@ private fun EmptyFeedState(
                 painter = painterResource(id = R.drawable.ic_logo_febri_tok),
                 contentDescription = "FEBRI TOK",
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(92.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .border(1.dp, MiniVidsColors.Border, RoundedCornerShape(22.dp))
             )
@@ -763,14 +762,13 @@ private fun EmptyFeedState(
                 letterSpacing = 2.sp
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Text(
                 text = when {
-                    isOffline -> "Sedang offline. Pilih video dari penyimpanan HP untuk langsung diputar, atau atur URL API saat online."
-                    apiUrl.isBlank() -> "Pilih video langsung dari HP atau atur URL server JSON di menu Setelan untuk mulai menonton."
-                    isLoading -> "Memuat daftar video dari server API..."
-                    else -> "Belum ada video untuk ditampilkan. Coba muat ulang, pilih video lokal HP, atau periksa URL API."
+                    isLoading -> "Memuat video..."
+                    isOffline -> "Sedang offline. Pilih video dari galeri untuk mulai menonton."
+                    else -> "Pilih video dari galeri atau atur sumber feed di Setelan."
                 },
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 13.sp,
@@ -783,14 +781,14 @@ private fun EmptyFeedState(
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
                 Button(
-                    onClick = onPickLocalVideos,
+                    onClick = onPickGalleryVideo,
                     colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(0.75f)
+                    modifier = Modifier.fillMaxWidth(0.72f)
                 ) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pilih Video Lokal HP", fontWeight = FontWeight.Bold)
+                    Text("Pilih Video", fontWeight = FontWeight.Bold)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -798,9 +796,9 @@ private fun EmptyFeedState(
                         onClick = onOpenSettings,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("API / Setelan", color = Color.White)
+                        Text("Setelan", color = Color.White)
                     }
 
                     if (apiUrl.isNotBlank()) {
@@ -812,10 +810,10 @@ private fun EmptyFeedState(
                                 Icons.Rounded.Refresh,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Refresh", color = Color.White)
+                            Text("Muat Ulang", color = Color.White)
                         }
                     }
                 }
