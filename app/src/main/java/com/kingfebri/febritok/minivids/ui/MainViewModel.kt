@@ -96,6 +96,7 @@ data class MainUiState(
     val profilePhotoVersion: Long = 0L,
     val coverPhotoPath: String = "",
     val coverPhotoVersion: Long = 0L,
+    val profileBio: String = "",
     val viewedCreatorName: String? = null,
     // Comments state
     val commentsSheetVideo: VideoItem? = null,
@@ -187,7 +188,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             profilePhotoPath = prefs.profilePhotoPath,
             profilePhotoVersion = prefs.profilePhotoVersion,
             coverPhotoPath = prefs.coverPhotoPath,
-            coverPhotoVersion = prefs.coverPhotoVersion
+            coverPhotoVersion = prefs.coverPhotoVersion,
+            profileBio = prefs.profileBio
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -729,6 +731,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showMessage("Gagal memuat foto sampul")
             }
         }
+    }
+
+    fun updateProfileBio(rawBio: String) {
+        val cleaned = rawBio.trim().take(150)
+        prefs.profileBio = cleaned
+        _uiState.update { it.copy(profileBio = cleaned) }
+        showMessage(if (cleaned.isNotEmpty()) "Bio disimpan" else "Bio dihapus")
     }
 
     private fun mergeVideoLists(primary: List<VideoItem>, secondary: List<VideoItem>): List<VideoItem> {

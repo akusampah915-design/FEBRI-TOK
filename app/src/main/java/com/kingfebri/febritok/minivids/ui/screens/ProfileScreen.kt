@@ -30,19 +30,23 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,13 +81,18 @@ private enum class ProfileSubTab {
     LIKED
 }
 
+private const val MAX_BIO_CHARS = 150
+private const val DEFAULT_FOLLOWING_LABEL = "0"
+private const val DEFAULT_FOLLOWERS_LABEL = "100jt"
+private const val DEFAULT_LIKES_LABEL = "500.5jt"
+
 @Composable
 fun ProfileScreen(
     uiState: MainUiState,
     onPickProfilePhoto: () -> Unit,
     onPickCoverPhoto: () -> Unit,
     onPickGalleryVideo: () -> Unit,
-    onSignInWithGoogle: () -> Unit,
+    onSaveBio: (String) -> Unit,
     onToggleFollowCreator: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onBackFromCreator: () -> Unit,
@@ -94,6 +103,7 @@ fun ProfileScreen(
     val viewingCreator = uiState.viewedCreatorName
     val isOwnProfile = viewingCreator == null
     var selectedSubTab by remember { mutableStateOf(ProfileSubTab.FYP) }
+    var showEditBioDialog by remember { mutableStateOf(false) }
 
     val ownGridVideos = remember(uiState.videos, uiState.localVideos) {
         val map = LinkedHashMap<String, VideoItem>()
@@ -289,8 +299,7 @@ fun ProfileScreen(
                         // Circular Avatar overlapping bottom of cover photo
                         Box(
                             contentAlignment = Alignment.BottomEnd,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                            modifier = Modifier.align(Alignment.BottomCenter)
                         ) {
                             ProfileAvatar(
                                 photoPath = uiState.profilePhotoPath,
@@ -338,41 +347,32 @@ fun ProfileScreen(
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
 
-                    if (isOwnProfile && uiState.authUser != null && uiState.authUser.email.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = uiState.authUser.email,
-                            color = MiniVidsColors.TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Clean 3-column stats row: ONLY Mengikuti, Pengikut, Suka (NO Total Video & NO Tersimpan)
+                    // Clean 3-column stats row: Mengikuti ("0"), Pengikut ("100jt"), Suka ("500.5jt")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 28.dp),
+                            .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ProfileStat(
-                            count = if (isOwnProfile) uiState.followedCreators.size else 0,
+                            value = if (isOwnProfile && uiState.followedCreators.isNotEmpty()) {
+                                uiState.followedCreators.size.toString()
+                            } else {
+                                DEFAULT_FOLLOWING_LABEL
+                            },
                             label = "Mengikuti",
                             modifier = Modifier.weight(1f)
                         )
                         ProfileStat(
-                            count = 0,
+                            value = DEFAULT_FOLLOWERS_LABEL,
                             label = "Pengikut",
                             modifier = Modifier.weight(1f)
                         )
                         ProfileStat(
-                            count = if (isOwnProfile) uiState.favoriteVideos.size else 0,
+                            value = DEFAULT_LIKES_LABEL,
                             label = "Suka",
                             modifier = Modifier.weight(1f)
                         )
@@ -380,92 +380,118 @@ fun ProfileScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Clean responsive action buttons (zero text wrapping or clipping)
+                    // Clean action buttons (NO Masuk button, zero wrapping or clipping)
                     if (isOwnProfile) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            OutlinedButton(
+                                onClick = onPickProfilePhoto,
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = onPickProfilePhoto,
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                ) {
-                                    Text(
-                                        text = "Ubah Foto",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Button(
-                                    onClick = onPickGalleryVideo,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.SurfaceElevated),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.VideoLibrary,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Galeri",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "Ubah Foto",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
-                            if (uiState.authUser == null) {
-                                Button(
-                                    onClick = onSignInWithGoogle,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Login,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Masuk dengan Google",
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            OutlinedButton(
+                                onClick = { showEditBioDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Edit Bio",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Button(
+                                onClick = onPickGalleryVideo,
+                                colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.SurfaceElevated),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VideoLibrary,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Galeri",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Editable Bio Area directly below action buttons
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showEditBioDialog = true }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (uiState.profileBio.isBlank()) {
+                                Text(
+                                    text = "+ Tambah bio",
+                                    color = MiniVidsColors.TextMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            } else {
+                                Text(
+                                    text = uiState.profileBio,
+                                    color = Color(0xE6FFFFFF),
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     } else {
@@ -478,7 +504,7 @@ fun ProfileScreen(
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .fillMaxWidth(0.56f)
-                                .height(40.dp)
+                                .height(38.dp)
                         ) {
                             Text(
                                 text = if (isFollowingViewed) "Mengikuti" else "Ikuti",
@@ -491,9 +517,9 @@ fun ProfileScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Clean 2-tab bar: ONLY FYP & Disukai (NO Tersimpan tab, NO video count badge)
+                    // Clean 2-tab bar: ONLY FYP & Disukai (NO Tersimpan, NO video count badge)
                     if (isOwnProfile) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -576,11 +602,11 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Bottom gradient for crisp icon / caption readability
+                        // Bottom gradient for crisp icon readability
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp)
+                                .height(42.dp)
                                 .align(Alignment.BottomCenter)
                                 .background(
                                     Brush.verticalGradient(
@@ -624,11 +650,102 @@ fun ProfileScreen(
             }
         }
     }
+
+    if (showEditBioDialog) {
+        EditBioDialog(
+            initialBio = uiState.profileBio,
+            onDismiss = { showEditBioDialog = false },
+            onSave = { newBio ->
+                onSaveBio(newBio)
+                showEditBioDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditBioDialog(
+    initialBio: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var draftBio by remember(initialBio) { mutableStateOf(initialBio) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MiniVidsColors.SurfaceElevated,
+        title = {
+            Text(
+                text = "Edit Bio",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = draftBio,
+                    onValueChange = { if (it.length <= MAX_BIO_CHARS) draftBio = it },
+                    placeholder = {
+                        Text(
+                            text = "Tulis bio singkat...",
+                            color = MiniVidsColors.TextMuted,
+                            fontSize = 13.sp
+                        )
+                    },
+                    minLines = 3,
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MiniVidsColors.AccentCyan,
+                        unfocusedBorderColor = MiniVidsColors.Border,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = MiniVidsColors.AccentCyan,
+                        focusedContainerColor = MiniVidsColors.Background,
+                        unfocusedContainerColor = MiniVidsColors.Background
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "${draftBio.length}/$MAX_BIO_CHARS",
+                    color = MiniVidsColors.TextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(draftBio) },
+                colors = ButtonDefaults.buttonColors(containerColor = MiniVidsColors.AccentRed),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "Simpan",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Batal",
+                    color = MiniVidsColors.TextSecondary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    )
 }
 
 @Composable
 private fun ProfileStat(
-    count: Int,
+    value: String,
     label: String,
     modifier: Modifier = Modifier
 ) {
@@ -637,12 +754,13 @@ private fun ProfileStat(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = count.toString(),
+            text = value,
             color = Color.White,
             fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
