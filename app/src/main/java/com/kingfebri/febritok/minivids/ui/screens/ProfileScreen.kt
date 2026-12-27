@@ -100,8 +100,8 @@ private const val MAX_BIO_CHARS = 150
 private const val DEFAULT_PROFILE_NAME = "KING FEBRI"
 private const val DEFAULT_PROFILE_HANDLE = "perkedelkrispy"
 private const val DEFAULT_FOLLOWING_LABEL = "0"
-private const val DEFAULT_FOLLOWERS_LABEL = "100jt"
-private const val DEFAULT_LIKES_LABEL = "500,4jt"
+private const val DEFAULT_FOLLOWERS_LABEL = "600jt"
+private const val DEFAULT_LIKES_LABEL = "800,8jt"
 
 @Composable
 fun ProfileScreen(

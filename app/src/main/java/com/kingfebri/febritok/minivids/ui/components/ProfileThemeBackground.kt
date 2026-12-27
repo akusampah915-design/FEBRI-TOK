@@ -115,6 +115,7 @@ fun ProfileThemeBackground(
                     ProfileThemeMotif.LOONEY_RINGS -> drawLooneyRings(theme, compactPreview)
                     ProfileThemeMotif.SONIC_TURBO -> drawSonicTurbo(theme, compactPreview)
                     ProfileThemeMotif.HULK_GAMMA -> drawHulkGamma(theme, compactPreview)
+                    ProfileThemeMotif.WORLD_CARTOON -> drawWorldCartoon(theme, compactPreview)
                 }
             }
 
@@ -1258,6 +1259,354 @@ private fun DrawScope.drawHulkGamma(theme: ProfileThemePreset, compact: Boolean)
     )
     crackRays.forEach { pts ->
         drawLightningBolt(pts, theme.accentPrimary, if (compact) 1.5f else 2.8f)
+    }
+}
+
+// =========================================================================
+// World Cartoon Collection (20 Deterministic Pure-Compose Vector Styles)
+// =========================================================================
+
+private fun DrawScope.drawWorldCartoon(theme: ProfileThemePreset, compact: Boolean) {
+    val w = size.width
+    val h = size.height
+    val seed = theme.artSeed
+    val shiftX = ((seed % 7) - 3) * 0.035f
+    val cx = w * (0.50f + shiftX)
+    val cy = h * (if (compact) 0.44f else 0.30f)
+    val m = min(w, h)
+
+    when (theme.artStyle % 20) {
+        0 -> {
+            // Alchemy / Runic magic circles & sacred triangle
+            val r = m * (if (compact) 0.34f else 0.24f)
+            val c = Offset(cx, cy)
+            drawCircle(Brush.radialGradient(listOf(theme.accentPrimary.copy(alpha = 0.28f), Color.Transparent), c, r * 1.6f), r * 1.6f, c)
+            drawCircle(theme.accentPrimary.copy(alpha = 0.65f), r, c, style = Stroke(if (compact) 1.5f else 3f))
+            drawCircle(theme.accentSecondary.copy(alpha = 0.48f), r * 0.78f, c, style = Stroke(if (compact) 1.1f else 2.2f))
+            val tri1 = Path().apply {
+                for (k in 0..2) {
+                    val a = ((k * 120f - 90f) + (seed % 30)) * PI.toFloat() / 180f
+                    val px = c.x + cos(a) * r * 0.92f
+                    val py = c.y + sin(a) * r * 0.92f
+                    if (k == 0) moveTo(px, py) else lineTo(px, py)
+                }
+                close()
+            }
+            val tri2 = Path().apply {
+                for (k in 0..2) {
+                    val a = ((k * 120f + 90f) + (seed % 30)) * PI.toFloat() / 180f
+                    val px = c.x + cos(a) * r * 0.92f
+                    val py = c.y + sin(a) * r * 0.92f
+                    if (k == 0) moveTo(px, py) else lineTo(px, py)
+                }
+                close()
+            }
+            drawPath(tri1, theme.decorPrimary.copy(alpha = 0.58f), style = Stroke(if (compact) 1.2f else 2.2f, join = StrokeJoin.Round))
+            drawPath(tri2, theme.decorSecondary.copy(alpha = 0.45f), style = Stroke(if (compact) 1.0f else 1.8f, join = StrokeJoin.Round))
+            drawStarDust(count = if (compact) 14 else 40, seed = seed, color = theme.decorPrimary.copy(alpha = 0.72f))
+        }
+        1 -> {
+            // Dynamic speed rays & twin lightning arcs
+            drawSpeedRays(Offset(cx, h * 0.44f), if (compact) 14 else 24, theme.accentPrimary.copy(alpha = 0.16f), theme.accentSecondary.copy(alpha = 0.08f))
+            drawLightningBolt(
+                listOf(Offset(w * 0.16f, h * 0.06f), Offset(w * 0.28f, h * 0.24f), Offset(w * 0.14f, h * 0.42f), Offset(w * 0.26f, h * 0.60f)),
+                theme.accentPrimary,
+                if (compact) 1.4f else 2.6f
+            )
+            drawLightningBolt(
+                listOf(Offset(w * 0.84f, h * 0.10f), Offset(w * 0.72f, h * 0.30f), Offset(w * 0.86f, h * 0.48f)),
+                theme.accentSecondary,
+                if (compact) 1.3f else 2.4f
+            )
+            drawStarDust(count = if (compact) 12 else 34, seed = seed, color = Color.White.copy(alpha = 0.7f))
+        }
+        2 -> {
+            // Cyber perspective grid & diagonal laser beams
+            val horizonY = h * (0.58f + ((seed % 5) - 2) * 0.025f)
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, theme.accentPrimary.copy(alpha = 0.18f), theme.accentSecondary.copy(alpha = 0.24f)), horizonY - h * 0.18f, h))
+            drawPerspectiveGrid(horizonY, if (compact) 7 else 12, theme.accentSecondary.copy(alpha = 0.34f), theme.accentPrimary.copy(alpha = 0.30f), compact)
+            drawLine(theme.accentPrimary.copy(alpha = 0.62f), Offset(0f, h * 0.20f), Offset(w * 0.54f, 0f), if (compact) 1.6f else 3.2f)
+            drawLine(theme.accentSecondary.copy(alpha = 0.58f), Offset(w * 0.58f, 0f), Offset(w, h * 0.28f), if (compact) 1.6f else 3.2f)
+            drawStarDust(count = if (compact) 14 else 38, seed = seed, color = theme.accentSecondary.copy(alpha = 0.75f))
+        }
+        3 -> {
+            // Twilight city skyline & glowing crescent moon
+            drawStarDust(count = if (compact) 18 else 58, seed = seed, color = Color.White.copy(alpha = 0.78f))
+            val moonC = Offset(w * (0.76f - shiftX), h * 0.20f)
+            val moonR = m * (if (compact) 0.14f else 0.09f)
+            drawCircle(Brush.radialGradient(listOf(theme.accentPrimary.copy(alpha = 0.45f), Color.Transparent), moonC, moonR * 2.8f), moonR * 2.8f, moonC)
+            drawCircle(theme.decorPrimary.copy(alpha = 0.90f), moonR, moonC)
+            drawCircle(theme.backgroundTop, moonR * 0.80f, Offset(moonC.x - moonR * 0.32f, moonC.y - moonR * 0.16f))
+            drawCitySkyline(h, if (compact) 0.38f else 0.28f, Color(0xFF0A0D18).copy(alpha = 0.86f), theme.accentPrimary.copy(alpha = 0.75f), compact, seedShift = seed % 13)
+        }
+        4 -> {
+            // Floating glowing lanterns & misty water reflection
+            val lanternCount = if (compact) 5 else 11
+            for (i in 0 until lanternCount) {
+                val lx = (((i * 79 + seed * 17) % 88) + 6) / 100f * w
+                val ly = (((i * 47 + seed * 29) % 62) + 10) / 100f * h
+                val lr = m * (if (compact) 0.048f else 0.032f) * (0.8f + (i % 3) * 0.22f)
+                val col = if (i % 2 == 0) theme.accentPrimary else theme.accentSecondary
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.45f), Color.Transparent), Offset(lx, ly), lr * 3.0f), lr * 3.0f, Offset(lx, ly))
+                drawRoundRect(col.copy(alpha = 0.86f), Offset(lx - lr * 0.65f, ly - lr * 0.85f), Size(lr * 1.3f, lr * 1.7f), CornerRadius(lr * 0.4f, lr * 0.4f))
+            }
+            val water = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.82f)
+                quadraticTo(w * 0.5f, h * 0.74f, w, h * 0.84f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(water, Color(0xFF050A14).copy(alpha = 0.55f))
+        }
+        5 -> {
+            // Swirling twilight sky clouds & shooting comet arc
+            drawStarDust(count = if (compact) 20 else 65, seed = seed, color = Color.White.copy(alpha = 0.85f))
+            val cometStart = Offset(w * 0.14f, h * 0.14f)
+            val cometEnd = Offset(w * 0.84f, h * 0.42f)
+            drawLine(Brush.linearGradient(listOf(Color.Transparent, theme.accentPrimary.copy(alpha = 0.75f), Color.White), cometStart, cometEnd), cometStart, cometEnd, if (compact) 3f else 6.5f, cap = StrokeCap.Round)
+            drawCircle(theme.accentSecondary.copy(alpha = 0.9f), if (compact) 3.5f else 7f, cometEnd)
+            drawCartoonCloud(Offset(w * 0.22f, h * 0.68f), m * (if (compact) 0.18f else 0.12f), Color.White.copy(alpha = 0.22f))
+            drawCartoonCloud(Offset(w * 0.78f, h * 0.72f), m * (if (compact) 0.20f else 0.14f), theme.decorSecondary.copy(alpha = 0.18f))
+        }
+        6 -> {
+            // Vintage classic cartoon concentric rings & halftone dots
+            val c = Offset(cx, h * 0.46f)
+            val maxR = m * 0.88f
+            for (k in 5 downTo 1) {
+                val col = if (k % 2 == 0) theme.accentPrimary else theme.accentSecondary
+                drawCircle(col.copy(alpha = 0.16f + k * 0.02f), maxR * (k / 5f), c)
+            }
+            drawHalftoneDots(if (compact) 16f else 28f, Color.White.copy(alpha = 0.055f), if (compact) 1.5f else 2.6f)
+            drawSparkleStars(if (compact) 5 else 11, seed = seed, color = theme.accentPrimary.copy(alpha = 0.75f), sizePx = if (compact) 4.5f else 8.5f)
+        }
+        7 -> {
+            // High-speed checkered racing accents & sweeping velocity curve
+            val cell = m * (if (compact) 0.10f else 0.065f)
+            val rows = 3
+            val cols = (w / cell).toInt() + 1
+            for (r in 0 until rows) {
+                for (cIdx in 0 until cols) {
+                    if ((r + cIdx) % 2 == 0) {
+                        drawRect(Color.White.copy(alpha = 0.16f), Offset(cIdx * cell, h * 0.72f + r * cell), Size(cell, cell))
+                    }
+                }
+            }
+            val swoosh = Path().apply {
+                moveTo(-w * 0.08f, h * 0.56f)
+                quadraticTo(w * 0.46f, h * 0.26f, w * 1.08f, h * 0.14f)
+            }
+            drawPath(swoosh, theme.accentPrimary.copy(alpha = 0.65f), style = Stroke(if (compact) 4f else 10f, cap = StrokeCap.Round))
+            drawPath(swoosh, theme.accentSecondary.copy(alpha = 0.72f), style = Stroke(if (compact) 1.6f else 3.5f, cap = StrokeCap.Round))
+        }
+        8 -> {
+            // Underwater light beams, glossy bubbles & ocean wave
+            val rayCount = if (compact) 4 else 7
+            for (i in 0 until rayCount) {
+                val x0 = w * (0.12f + i * 0.13f)
+                drawLine(theme.decorSecondary.copy(alpha = 0.14f), Offset(x0, 0f), Offset(x0 - w * 0.16f, h * 0.85f), if (compact) 9f else 24f)
+            }
+            for (i in 0..6) {
+                val bx = (((i * 67 + seed * 13) % 86) + 7) / 100f * w
+                val by = (((i * 53 + seed * 19) % 68) + 12) / 100f * h
+                val br = m * (0.042f + (i % 3) * 0.022f)
+                drawCircle(theme.decorSecondary.copy(alpha = 0.18f), br, Offset(bx, by))
+                drawCircle(Color.White.copy(alpha = 0.55f), br, Offset(bx, by), style = Stroke(if (compact) 1.1f else 2f))
+            }
+            val wave = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.80f)
+                quadraticTo(w * 0.35f, h * 0.70f, w * 0.7f, h * 0.82f)
+                quadraticTo(w * 0.86f, h * 0.77f, w, h * 0.80f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(wave, theme.backgroundBottom.copy(alpha = 0.75f))
+        }
+        9 -> {
+            // Mystical forest pines & glowing fireflies
+            val count = if (compact) 6 else 10
+            val step = w / count
+            for (i in 0 until count) {
+                val bx = i * step + step * 0.5f
+                val bh = h * (0.26f + ((i + seed) % 3) * 0.09f)
+                val tree = Path().apply {
+                    moveTo(bx, h - bh)
+                    lineTo(bx + step * 0.56f, h)
+                    lineTo(bx - step * 0.56f, h)
+                    close()
+                }
+                drawPath(tree, Color(0xFF06120B).copy(alpha = 0.82f))
+            }
+            for (i in 0 until (if (compact) 8 else 20)) {
+                val fx = (((i * 83 + seed * 11) % 90) + 5) / 100f * w
+                val fy = (((i * 41 + seed * 17) % 66) + 8) / 100f * h
+                val fr = if (compact) 2.5f else 5f
+                drawCircle(Brush.radialGradient(listOf(theme.accentPrimary.copy(alpha = 0.85f), Color.Transparent), Offset(fx, fy), fr * 2.8f), fr * 2.8f, Offset(fx, fy))
+                drawCircle(Color.White.copy(alpha = 0.85f), fr * 0.45f, Offset(fx, fy))
+            }
+        }
+        10 -> {
+            // Playful pastel clouds, rainbow arc & sparkle stars
+            drawCartoonCloud(Offset(w * 0.22f, h * 0.20f), m * (if (compact) 0.17f else 0.12f), Color.White.copy(alpha = 0.36f))
+            drawCartoonCloud(Offset(w * 0.78f, h * 0.24f), m * (if (compact) 0.15f else 0.10f), Color.White.copy(alpha = 0.30f))
+            val arcR = m * 0.62f
+            val rainbow = listOf(theme.accentPrimary, theme.accentSecondary, Color(0xFFFFFFFF), theme.decorPrimary)
+            rainbow.forEachIndexed { idx, col ->
+                val rr = arcR - idx * (if (compact) 4f else 9f)
+                drawArc(col.copy(alpha = 0.28f), 195f, 150f, false, Offset(w * 0.5f - rr, h * 0.80f - rr), Size(rr * 2f, rr * 2f), style = Stroke(if (compact) 3.2f else 7.5f, cap = StrokeCap.Round))
+            }
+            drawSparkleStars(if (compact) 7 else 16, seed = seed, color = Color.White.copy(alpha = 0.82f), sizePx = if (compact) 4.5f else 8.5f)
+        }
+        11 -> {
+            // Rising flame aura & glowing ember sparks
+            val count = if (compact) 5 else 8
+            for (i in 0 until count) {
+                val baseX = (i + 0.5f) * (w / count)
+                val fh = h * (0.36f + ((i + seed) % 3) * 0.12f)
+                val hw = w / (count * 0.9f)
+                val p = Path().apply {
+                    moveTo(baseX - hw, h)
+                    quadraticTo(baseX - hw * 0.4f, h - fh * 0.62f, baseX, h - fh)
+                    quadraticTo(baseX + hw * 0.42f, h - fh * 0.58f, baseX + hw, h)
+                    close()
+                }
+                drawPath(p, Brush.verticalGradient(listOf(theme.accentSecondary.copy(alpha = 0.30f), theme.accentPrimary.copy(alpha = 0.42f), Color.Transparent), h - fh, h))
+            }
+            drawStarDust(count = if (compact) 16 else 44, seed = seed, color = theme.accentSecondary.copy(alpha = 0.80f))
+        }
+        12 -> {
+            // Diamond / crystalline lattice & sparkling shards
+            val step = if (compact) 28f else 58f
+            var x = -h
+            while (x < w + h) {
+                drawLine(theme.accentPrimary.copy(alpha = 0.16f), Offset(x, 0f), Offset(x + h * 0.72f, h), if (compact) 1.0f else 1.8f)
+                drawLine(theme.accentSecondary.copy(alpha = 0.10f), Offset(x, h), Offset(x + h * 0.72f, 0f), if (compact) 0.9f else 1.4f)
+                x += step
+            }
+            val cr = m * (if (compact) 0.18f else 0.12f)
+            val c = Offset(cx, cy)
+            val diamond = Path().apply {
+                moveTo(c.x, c.y - cr)
+                lineTo(c.x + cr * 0.78f, c.y)
+                lineTo(c.x, c.y + cr)
+                lineTo(c.x - cr * 0.78f, c.y)
+                close()
+            }
+            drawPath(diamond, theme.accentPrimary.copy(alpha = 0.24f))
+            drawPath(diamond, Color.White.copy(alpha = 0.62f), style = Stroke(if (compact) 1.4f else 2.8f, join = StrokeJoin.Round))
+            drawSparkleStars(if (compact) 6 else 14, seed = seed, color = Color.White.copy(alpha = 0.75f), sizePx = if (compact) 4.5f else 8f)
+        }
+        13 -> {
+            // Crossed twin energy blade slashes
+            val s1 = Offset(w * 0.10f, h * 0.76f)
+            val e1 = Offset(w * 0.88f, h * 0.12f)
+            val s2 = Offset(w * 0.90f, h * 0.74f)
+            val e2 = Offset(w * 0.12f, h * 0.14f)
+            drawLine(theme.accentPrimary.copy(alpha = 0.36f), s1, e1, if (compact) 6f else 16f, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.88f), s1, e1, if (compact) 1.6f else 3.2f, cap = StrokeCap.Round)
+            drawLine(theme.accentSecondary.copy(alpha = 0.34f), s2, e2, if (compact) 5f else 14f, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.80f), s2, e2, if (compact) 1.4f else 2.8f, cap = StrokeCap.Round)
+            drawStarDust(count = if (compact) 14 else 38, seed = seed, color = theme.decorPrimary.copy(alpha = 0.78f))
+        }
+        14 -> {
+            // Heroic emblem crest & sweeping cape glow
+            val c = Offset(cx, cy)
+            val r = m * (if (compact) 0.34f else 0.24f)
+            drawSpeedRays(c, if (compact) 12 else 20, theme.accentPrimary.copy(alpha = 0.12f), Color.Transparent)
+            drawCircle(theme.accentPrimary.copy(alpha = 0.30f), r, c)
+            drawCircle(theme.accentSecondary.copy(alpha = 0.65f), r, c, style = Stroke(if (compact) 2f else 4.5f))
+            drawFivePointStar(c, r * 0.52f, r * 0.22f, Color.White.copy(alpha = 0.85f))
+            val cape = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.74f)
+                quadraticTo(w * 0.5f, h * 0.86f, w, h * 0.70f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(cape, theme.accentPrimary.copy(alpha = 0.24f))
+        }
+        15 -> {
+            // Groovy retro swirls & pop geometric circles
+            drawSpeedRays(Offset(w * 0.5f, h * 0.45f), if (compact) 10 else 16, theme.accentPrimary.copy(alpha = 0.14f), Color.Transparent)
+            for (i in 0..4) {
+                val fx = (((i * 71 + seed * 19) % 82) + 9) / 100f * w
+                val fy = (((i * 49 + seed * 23) % 68) + 12) / 100f * h
+                val rr = m * (0.075f + (i % 3) * 0.035f)
+                val col = if (i % 2 == 0) theme.accentPrimary else theme.accentSecondary
+                drawCircle(col.copy(alpha = 0.26f), rr, Offset(fx, fy))
+                drawCircle(col.copy(alpha = 0.62f), rr, Offset(fx, fy), style = Stroke(if (compact) 1.5f else 2.8f))
+            }
+            drawSparkleStars(if (compact) 6 else 12, seed = seed, color = Color.White.copy(alpha = 0.75f), sizePx = if (compact) 4.5f else 8f)
+        }
+        16 -> {
+            // Musical wave ribbons & floating note circles
+            val rib1 = Path().apply {
+                moveTo(0f, h * 0.34f)
+                quadraticTo(w * 0.3f, h * 0.16f, w * 0.62f, h * 0.38f)
+                quadraticTo(w * 0.85f, h * 0.52f, w, h * 0.28f)
+            }
+            val rib2 = Path().apply {
+                moveTo(0f, h * 0.56f)
+                quadraticTo(w * 0.35f, h * 0.72f, w * 0.72f, h * 0.48f)
+                quadraticTo(w * 0.9f, h * 0.38f, w, h * 0.52f)
+            }
+            drawPath(rib1, theme.accentPrimary.copy(alpha = 0.42f), style = Stroke(if (compact) 3f else 6.5f, cap = StrokeCap.Round))
+            drawPath(rib2, theme.accentSecondary.copy(alpha = 0.38f), style = Stroke(if (compact) 2.4f else 5f, cap = StrokeCap.Round))
+            for (i in 0..4) {
+                val nx = w * (0.16f + i * 0.17f)
+                val ny = h * (0.24f + ((i + seed) % 3) * 0.16f)
+                drawCircle(theme.decorPrimary.copy(alpha = 0.78f), if (compact) 3.5f else 7f, Offset(nx, ny))
+                drawLine(theme.decorPrimary.copy(alpha = 0.78f), Offset(nx + (if (compact) 3f else 6f), ny), Offset(nx + (if (compact) 3f else 6f), ny - (if (compact) 11f else 22f)), if (compact) 1.4f else 2.6f)
+            }
+        }
+        17 -> {
+            // Cosmic nebula rings, ringed planet & stardust
+            val pc = Offset(w * (0.28f + shiftX), h * 0.30f)
+            val pr = m * (if (compact) 0.14f else 0.09f)
+            drawCircle(Brush.radialGradient(listOf(theme.accentPrimary.copy(alpha = 0.38f), Color.Transparent), Offset(w * 0.72f, h * 0.58f), w * 0.56f), w * 0.56f, Offset(w * 0.72f, h * 0.58f))
+            drawCircle(Brush.linearGradient(listOf(theme.accentSecondary, theme.accentPrimary)), pr, pc)
+            drawOval(Color.White.copy(alpha = 0.55f), Offset(pc.x - pr * 1.9f, pc.y - pr * 0.36f), Size(pr * 3.8f, pr * 0.72f), style = Stroke(if (compact) 1.4f else 2.6f))
+            drawStarDust(count = if (compact) 24 else 72, seed = seed, color = Color.White.copy(alpha = 0.85f))
+        }
+        18 -> {
+            // Athletic court arcs & fast motion ball streak
+            val c = Offset(cx, h * 0.48f)
+            val cr = m * 0.36f
+            drawCircle(theme.accentPrimary.copy(alpha = 0.24f), cr, c, style = Stroke(if (compact) 2f else 4f))
+            drawLine(theme.accentSecondary.copy(alpha = 0.26f), Offset(0f, h * 0.5f), Offset(w, h * 0.5f), if (compact) 1.5f else 3f)
+            val arcPath = Path().apply {
+                moveTo(w * 0.08f, h * 0.72f)
+                quadraticTo(w * 0.5f, h * 0.10f, w * 0.86f, h * 0.38f)
+            }
+            drawPath(arcPath, theme.accentPrimary.copy(alpha = 0.65f), style = Stroke(if (compact) 2.2f else 4.5f, cap = StrokeCap.Round))
+            drawCircle(theme.accentPrimary.copy(alpha = 0.90f), m * (if (compact) 0.08f else 0.05f), Offset(w * 0.86f, h * 0.38f))
+        }
+        else -> {
+            // Royal / Nusantara folk diamond tapestry & golden crown sparks
+            val step = m * (if (compact) 0.24f else 0.16f)
+            var row = 0
+            var yy = 0f
+            while (yy < h + step) {
+                var xx = if (row % 2 == 0) 0f else step * 0.5f
+                while (xx < w + step) {
+                    val dr = step * 0.34f
+                    val dPath = Path().apply {
+                        moveTo(xx, yy - dr)
+                        lineTo(xx + dr, yy)
+                        lineTo(xx, yy + dr)
+                        lineTo(xx - dr, yy)
+                        close()
+                    }
+                    drawPath(dPath, theme.accentPrimary.copy(alpha = 0.18f), style = Stroke(if (compact) 1.1f else 2f))
+                    drawCircle(theme.accentSecondary.copy(alpha = 0.28f), dr * 0.18f, Offset(xx, yy))
+                    xx += step
+                }
+                yy += step * 0.62f
+                row++
+            }
+            drawSparkleStars(if (compact) 6 else 14, seed = seed, color = theme.accentPrimary.copy(alpha = 0.78f), sizePx = if (compact) 4.5f else 8.5f)
+        }
     }
 }
 

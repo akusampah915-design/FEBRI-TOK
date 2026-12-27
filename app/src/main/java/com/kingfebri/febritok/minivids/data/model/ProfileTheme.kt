@@ -50,7 +50,9 @@ enum class ProfileThemeMotif {
     SCOOBY_RETRO,
     LOONEY_RINGS,
     SONIC_TURBO,
-    HULK_GAMMA
+    HULK_GAMMA,
+    // World cartoon collection (200 stylized vector themes)
+    WORLD_CARTOON
 }
 
 data class ProfileThemePreset(
@@ -72,13 +74,15 @@ data class ProfileThemePreset(
     val gridBackground: Color,
     val dividerColor: Color,
     val badgeBg: Color,
-    val badgeFg: Color
+    val badgeFg: Color,
+    val artStyle: Int = 0,
+    val artSeed: Int = 0
 )
 
 object ProfileThemeCatalog {
     const val DEFAULT_THEME_ID = "sharingan_storm"
 
-    val presets: List<ProfileThemePreset> = listOf(
+    private val corePresets: List<ProfileThemePreset> = listOf(
         // --- Core & Reference ---
         ProfileThemePreset(
             id = "sharingan_storm",
@@ -971,6 +975,10 @@ object ProfileThemeCatalog {
             badgeFg = Color(0xFF081F02)
         )
     )
+
+    val presets: List<ProfileThemePreset> by lazy {
+        corePresets + WorldCartoonThemes.all
+    }
 
     val defaultPreset: ProfileThemePreset
         get() = presets.first()

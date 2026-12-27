@@ -27,16 +27,23 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +69,16 @@ fun ProfileThemePickerDialog(
     onClearWallpaper: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredPresets = remember(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            ProfileThemeCatalog.presets
+        } else {
+            ProfileThemeCatalog.presets.filter { it.name.contains(q, ignoreCase = true) }
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = Color(0xFF13131A),
@@ -191,17 +208,67 @@ fun ProfileThemePickerDialog(
                     }
                 }
 
-                // 3-column scrollable live Canvas preview grid of all 29 themes
+                // Compact search filter for effortlessly browsing 240+ themes
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = "Cari tema (${ProfileThemeCatalog.presets.size} tersedia)...",
+                            color = Color(0x88FFFFFF),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = Color(0xAAFFFFFF),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Hapus pencarian",
+                                    tint = Color(0xCCFFFFFF),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = activeTheme.accentSecondary,
+                        unfocusedBorderColor = Color(0x33FFFFFF),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = activeTheme.accentSecondary,
+                        focusedContainerColor = Color(0xFF1A1A24),
+                        unfocusedContainerColor = Color(0xFF1A1A24)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // 3-column scrollable live Canvas preview grid of all themes
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .heightIn(max = 280.dp)
                 ) {
                     items(
-                        items = ProfileThemeCatalog.presets,
+                        items = filteredPresets,
                         key = { it.id }
                     ) { preset ->
                         val isSelected = !hasCustomWallpaper && preset.id == activeTheme.id
@@ -235,6 +302,11 @@ fun ProfileThemePickerDialog(
                             )
 
                             if (isSelected) {
+                                val checkTint = if (preset.accentSecondary.luminance() > 0.52f) {
+                                    Color(0xFF141418)
+                                } else {
+                                    Color.White
+                                }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -247,7 +319,7 @@ fun ProfileThemePickerDialog(
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Aktif",
-                                        tint = Color.Black,
+                                        tint = checkTint,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
