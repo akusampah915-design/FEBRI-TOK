@@ -214,6 +214,7 @@ fun ProfileScreen(
                     label = "Video"
                 )
                 if (isOwnProfile) {
+                    ProfileStat(count = uiState.followedCreators.size, label = "Mengikuti")
                     ProfileStat(count = uiState.favoriteVideos.size, label = "Disukai")
                     ProfileStat(count = uiState.offlineVideos.size, label = "Tersimpan")
                 }
@@ -396,22 +397,28 @@ fun ProfileScreen(
                             }
                         }
 
-                        Text(
-                            text = if (video.isLocal) "#${video.tag}" else video.title,
-                            color = Color(0xE6FFFFFF),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color(0xBB000000))
+                        val gridLabel = when {
+                            video.isLocal -> video.displayTag.takeIf { it.isNotEmpty() }?.let { "#$it" }.orEmpty()
+                            else -> video.displayTitle
+                        }
+                        if (gridLabel.isNotEmpty()) {
+                            Text(
+                                text = gridLabel,
+                                color = Color(0xE6FFFFFF),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color(0xBB000000))
+                                        )
                                     )
-                                )
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                        )
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }

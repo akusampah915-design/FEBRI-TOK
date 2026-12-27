@@ -21,6 +21,20 @@ data class VideoItem(
     val youtubeId: String = "",
     val sourceId: String = ""
 ) {
+    val displayTitle: String
+        get() = sanitizeTitle(title)
+
+    val displayAuthor: String
+        get() = sanitizeAuthor(author)
+
+    val displayTag: String
+        get() = sanitizeTag(tag)
+
+    val displayAudioLabel: String
+        get() {
+            val cleanAuth = displayAuthor
+            return if (cleanAuth.isNotEmpty()) "Suara asli • $cleanAuth" else "FEBRI TOK Audio"
+        }
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("title", title)
@@ -48,6 +62,68 @@ data class VideoItem(
             "thumbnail_url", "thumbnailUrl", "thumbnail", "thumb", "poster", "cover", "image", "picture"
         )
         private val TAG_KEYS = listOf("tag", "category", "hashtag", "genre", "topic", "tags")
+
+        private val YOUTUBE_WORD_REGEX = Regex(
+            "(?i)\\b(video\\s+youtube|youtube\\s+shorts|youtube\\s+video|shorts\\s+youtube|youtube|youtu\\.be)\\b"
+        )
+        private val RAW_FILE_EXT_REGEX = Regex(
+            "(?i)\\.(mp4|webm|mkv|mov|m4v|3gp|m3u8|m3u)(\\?.*)?$"
+        )
+        private val TECH_WORD_REGEX = Regex(
+            "(?i)\\b(lokal\\s*hp|local\\s*video|video\\s*lokal|memori\\s*hp|file\\s*lokal|lokal)\\b"
+        )
+
+        fun sanitizeTitle(raw: String): String {
+            var s = raw.trim()
+            if (s.isEmpty()) return ""
+            // Hide raw paths or URIs
+            if (s.startsWith("content://") || s.startsWith("file://") ||
+                s.startsWith("/storage/") || s.startsWith("/sdcard/")
+            ) {
+                return ""
+            }
+            // Strip raw video file extensions
+            if (RAW_FILE_EXT_REGEX.containsMatchIn(s) && !s.contains(" ")) {
+                return ""
+            }
+            s = s.replace(YOUTUBE_WORD_REGEX, "")
+                .replace(TECH_WORD_REGEX, "")
+                .replace(Regex("[@#]\\s*$", RegexOption.MULTILINE), "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim(' ', '-', '•', '|', ':', '_', '#')
+            return s
+        }
+
+        fun sanitizeAuthor(raw: String): String {
+            var s = raw.trim().removePrefix("@")
+            if (s.isEmpty()) return ""
+            val lower = s.lowercase()
+            if (lower == "youtube" || lower == "youtu.be" || lower == "youtube.com" ||
+                lower == "www.youtube.com" || lower == "m.youtube.com" ||
+                lower == "youtube-nocookie.com" || lower == "lokal" || lower == "local"
+            ) {
+                return ""
+            }
+            s = s.replace(YOUTUBE_WORD_REGEX, "")
+                .replace(TECH_WORD_REGEX, "")
+                .trim(' ', '-', '_', '.')
+            return s
+        }
+
+        fun sanitizeTag(raw: String): String {
+            var s = raw.trim().removePrefix("#")
+            if (s.isEmpty()) return ""
+            val lower = s.lowercase()
+            if (lower == "youtube" || lower == "ytshorts" || lower == "youtu.be" ||
+                lower == "lokal" || lower == "local"
+            ) {
+                return ""
+            }
+            s = s.replace(YOUTUBE_WORD_REGEX, "")
+                .replace(TECH_WORD_REGEX, "")
+                .trim(' ', '-', '_', '#')
+            return s
+        }
 
         fun isPlayableUri(value: String): Boolean {
             val lower = value.trim().lowercase()

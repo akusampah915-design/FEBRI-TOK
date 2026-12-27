@@ -44,7 +44,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingfebri.febritok.minivids.ui.AppTab
 import com.kingfebri.febritok.minivids.ui.MainViewModel
 import com.kingfebri.febritok.minivids.ui.components.BottomNavBar
+import com.kingfebri.febritok.minivids.ui.components.FeedSearchOverlay
 import com.kingfebri.febritok.minivids.ui.screens.ChatScreen
+import com.kingfebri.febritok.minivids.ui.screens.LiveTvScreen
 import com.kingfebri.febritok.minivids.ui.screens.ProfileScreen
 import com.kingfebri.febritok.minivids.ui.screens.SettingsScreen
 import com.kingfebri.febritok.minivids.ui.screens.VideoFeedScreen
@@ -154,6 +156,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onTargetPageConsumed = { viewModel.consumeTargetPageIndex() },
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onToggleLike = { viewModel.toggleLike(it) },
+                            onToggleFollowCreator = { viewModel.toggleFollowCreator(it) },
                             onOpenComments = { viewModel.openCommentsSheet(it) },
                             onDismissComments = { viewModel.closeCommentsSheet() },
                             onSendComment = { viewModel.sendComment(it) },
@@ -161,6 +164,9 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onOpenOwnProfile = { viewModel.selectTab(AppTab.PROFILE) },
                             onToggleSaveOffline = { viewModel.toggleSaveOffline(it) },
                             onToggleMute = { viewModel.toggleMute() },
+                            onSelectFeedTab = { viewModel.selectFeedTab(it) },
+                            onOpenLive = { viewModel.openLiveScreen() },
+                            onOpenSearch = { viewModel.openSearch() },
                             onRefresh = { viewModel.refreshVideos(showSuccessToast = true, shuffle = true) },
                             onPickGalleryVideo = openGalleryVideoPicker,
                             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
@@ -236,6 +242,29 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                 currentTab = uiState.currentTab,
                 onSelectTab = { viewModel.selectTab(it) },
                 onPickGalleryVideo = openGalleryVideoPicker
+            )
+        }
+
+        if (uiState.isLiveScreenOpen) {
+            LiveTvScreen(
+                uiState = uiState,
+                exoPlayer = viewModel.exoPlayer,
+                onCloseScreen = { viewModel.closeLiveScreen() },
+                onSelectLiveItem = { viewModel.selectLiveItem(it) },
+                onCloseActivePlayer = { viewModel.closeActiveLivePlayer() },
+                onOpenLiveUrl = { url, label -> viewModel.saveAndOpenLiveUrl(url, label) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (uiState.isSearchOpen) {
+            FeedSearchOverlay(
+                query = uiState.searchQuery,
+                results = uiState.searchResults,
+                onQueryChange = { viewModel.updateSearchQuery(it) },
+                onSelectVideo = { viewModel.openSearchResult(it) },
+                onClose = { viewModel.closeSearch() },
+                modifier = Modifier.fillMaxSize()
             )
         }
 

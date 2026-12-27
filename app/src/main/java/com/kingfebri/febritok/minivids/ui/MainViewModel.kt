@@ -51,17 +51,31 @@ enum class AppTab(val label: String) {
     SETTINGS("Setelan")
 }
 
+enum class FeedFilterTab(val label: String) {
+    FOLLOWING("Mengikuti"),
+    FOR_YOU("Untuk Anda")
+}
+
 data class MainUiState(
     val currentTab: AppTab = AppTab.HOME,
     val videos: List<VideoItem> = emptyList(),
     val localVideos: List<VideoItem> = emptyList(),
     val allKnownVideos: List<VideoItem> = emptyList(),
     val feedSources: List<FeedSource> = emptyList(),
+    val activeFeedTab: FeedFilterTab = FeedFilterTab.FOR_YOU,
+    val followedCreators: Set<String> = emptySet(),
     val likedIds: Set<String> = emptySet(),
     val savedOfflineIds: Set<String> = emptySet(),
     val cachedVideoUrls: Set<String> = emptySet(),
     val cachingProgress: Map<String, Float> = emptyMap(),
     val googleWebClientId: String = "",
+    // Search overlay
+    val isSearchOpen: Boolean = false,
+    val searchQuery: String = "",
+    // Live / TV screen
+    val isLiveScreenOpen: Boolean = false,
+    val liveChannelUrl: String = "",
+    val activeLiveItem: VideoItem? = null,
     val isLoading: Boolean = false,
     val isOfflineMode: Boolean = false,
     val isOnline: Boolean = true,
@@ -111,6 +125,40 @@ data class MainUiState(
 
     val hasActiveSources: Boolean
         get() = feedSources.any { it.enabled }
+
+    val displayedFeedVideos: List<VideoItem>
+        get() = when (activeFeedTab) {
+            FeedFilterTab.FOR_YOU -> videos
+            FeedFilterTab.FOLLOWING -> videos.filter { video ->
+                val handle = video.displayAuthor.lowercase()
+                handle.isNotEmpty() && handle in followedCreators
+            }
+        }
+
+    val liveChannels: List<VideoItem>
+        get() = allKnownVideos.filter { item ->
+            val lowerUrl = item.videoUrl.lowercase()
+            val lowerTitle = item.title.lowercase()
+            val lowerTag = item.tag.lowercase()
+            lowerUrl.contains(".m3u8") ||
+                lowerTitle.contains("live") ||
+                lowerTitle.contains(" tv") ||
+                lowerTitle.startsWith("tv ") ||
+                lowerTitle.contains("yana") ||
+                lowerTag.contains("live") ||
+                lowerTag == "tv"
+        }
+
+    val searchResults: List<VideoItem>
+        get() {
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) return allKnownVideos.take(24)
+            return allKnownVideos.filter { video ->
+                video.displayTitle.lowercase().contains(q) ||
+                    video.displayAuthor.lowercase().contains(q) ||
+                    video.displayTag.lowercase().contains(q)
+            }
+        }
 }
 
 @OptIn(UnstableApi::class)
@@ -121,6 +169,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         MainUiState(
             feedSources = prefs.getFeedSources(),
+            followedCreators = prefs.getFollowedCreators(),
+            liveChannelUrl = prefs.liveChannelUrl,
             googleWebClientId = prefs.googleWebClientId,
             likedIds = prefs.getLikedIds(),
             savedOfflineIds = prefs.getSavedOfflineIds(),
@@ -250,7 +300,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 currentTab = tab,
-                viewedCreatorName = if (tab == AppTab.PROFILE) null else it.viewedCreatorName
+                viewedCreatorName = if (tab == AppTab.PROFILE) null else it.viewedCreatorName,
+                isSearchOpen = false,
+                isLiveScreenOpen = false,
+                activeLiveItem = null
             )
         }
         if (tab != AppTab.HOME) {
@@ -286,6 +339,130 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeCreatorProfileToOwn() {
         _uiState.update { it.copy(viewedCreatorName = null) }
+    }
+
+    // --- Feed Filter Tabs, Follow, Search & Live TV ---
+
+    fun selectFeedTab(tab: FeedFilterTab) {
+        if (_uiState.value.activeFeedTab == tab) return
+        _uiState.update {
+            it.copy(
+                activeFeedTab = tab,
+                targetPageIndex = 0
+            )
+        }
+        if (tab == FeedFilterTab.FOLLOWING && _uiState.value.displayedFeedVideos.isEmpty()) {
+            pausePlayback()
+        }
+    }
+
+    fun toggleFollowCreator(rawAuthor: String) {
+        val handle = VideoItem.sanitizeAuthor(rawAuthor).lowercase()
+        if (handle.isEmpty()) {
+            showMessage("Akun kreator tidak tersedia")
+            return
+        }
+        val updated = _uiState.value.followedCreators.toMutableSet()
+        val nowFollowing = if (updated.contains(handle)) {
+            updated.remove(handle)
+            false
+        } else {
+            updated.add(handle)
+            true
+        }
+        prefs.setFollowedCreators(updated)
+        _uiState.update { it.copy(followedCreators = updated) }
+        showMessage(if (nowFollowing) "Mengikuti @$handle" else "Berhenti mengikuti @$handle")
+    }
+
+    fun openSearch() {
+        _uiState.update { it.copy(isSearchOpen = true) }
+    }
+
+    fun closeSearch() {
+        _uiState.update { it.copy(isSearchOpen = false, searchQuery = "") }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun openSearchResult(video: VideoItem) {
+        _uiState.update {
+            it.copy(
+                isSearchOpen = false,
+                searchQuery = "",
+                activeFeedTab = FeedFilterTab.FOR_YOU
+            )
+        }
+        openVideoInFeed(video)
+    }
+
+    fun openLiveScreen() {
+        pausePlayback()
+        _uiState.update {
+            it.copy(
+                isLiveScreenOpen = true,
+                isSearchOpen = false,
+                activeLiveItem = null,
+                isOnline = NetworkUtils.isOnline(appContext)
+            )
+        }
+    }
+
+    fun closeLiveScreen() {
+        _uiState.update {
+            it.copy(
+                isLiveScreenOpen = false,
+                activeLiveItem = null
+            )
+        }
+        resumeIfOnHome()
+    }
+
+    fun selectLiveItem(item: VideoItem) {
+        pausePlayback()
+        _uiState.update { it.copy(activeLiveItem = item) }
+    }
+
+    fun closeActiveLivePlayer() {
+        pausePlayback()
+        _uiState.update { it.copy(activeLiveItem = null) }
+    }
+
+    fun saveAndOpenLiveUrl(rawUrl: String, label: String = "Yana TV") {
+        val cleaned = rawUrl.trim()
+        if (!UniversalFeedLoader.isValidHttpUrl(cleaned)) {
+            showMessage("URL live tidak valid — gunakan http:// atau https://")
+            return
+        }
+        prefs.liveChannelUrl = cleaned
+        _uiState.update { it.copy(liveChannelUrl = cleaned, isLoading = true) }
+
+        viewModelScope.launch {
+            val source = FeedSource(id = "live_${cleaned.hashCode()}", url = cleaned, enabled = true)
+            val result = UniversalFeedLoader.loadSource(source)
+            _uiState.update { it.copy(isLoading = false) }
+            result.fold(
+                onSuccess = { items ->
+                    val first = items.firstOrNull()
+                    if (first != null) {
+                        val titled = first.copy(
+                            title = first.displayTitle.ifEmpty { label },
+                            author = first.displayAuthor.ifEmpty { label.lowercase().replace(" ", "") },
+                            tag = "live"
+                        )
+                        _uiState.update { it.copy(activeLiveItem = titled) }
+                    } else {
+                        showMessage("Siaran tidak ditemukan")
+                    }
+                },
+                onFailure = { err ->
+                    // Safe non-crashing fallback notice
+                    showMessage(err.localizedMessage ?: "Gagal membuka siaran")
+                }
+            )
+        }
     }
 
     // --- Multi-Source Universal Feed Management ---
@@ -734,6 +911,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resumeIfOnHome() {
+        if (_uiState.value.isLiveScreenOpen) return
         val activeId = _uiState.value.activeVideoId
         val active = _uiState.value.videos.firstOrNull { it.id == activeId }
         if (_uiState.value.currentTab == AppTab.HOME &&
@@ -854,6 +1032,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     currentTab = AppTab.HOME,
+                    activeFeedTab = FeedFilterTab.FOR_YOU,
+                    isLiveScreenOpen = false,
+                    activeLiveItem = null,
+                    isSearchOpen = false,
                     viewedCreatorName = null,
                     targetPageIndex = existingIdx
                 )
@@ -864,6 +1046,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     videos = newFeed,
                     currentTab = AppTab.HOME,
+                    activeFeedTab = FeedFilterTab.FOR_YOU,
+                    isLiveScreenOpen = false,
+                    activeLiveItem = null,
+                    isSearchOpen = false,
                     viewedCreatorName = null,
                     targetPageIndex = 0
                 )

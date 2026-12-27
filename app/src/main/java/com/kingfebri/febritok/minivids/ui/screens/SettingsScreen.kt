@@ -149,7 +149,7 @@ fun SettingsScreen(
         // Universal Multi-Source Feed Manager
         SettingsCard(title = "Sumber Feed") {
             Text(
-                text = "Tempel tautan video (.mp4/.m3u8), playlist (.m3u), API JSON, YouTube, TikTok, Facebook, atau halaman web.",
+                text = "Tempel tautan video (.mp4/.m3u8), playlist (.m3u), API JSON, atau halaman web.",
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 17.sp

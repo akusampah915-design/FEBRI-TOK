@@ -54,11 +54,11 @@ object UniversalFeedLoader {
                 return@withContext Result.success(
                     listOf(
                         VideoItem(
-                            id = "yt_${ytId}",
-                            title = if (rawUrl.contains("/shorts/")) "YouTube Shorts" else "Video YouTube",
-                            author = "youtube",
+                            id = "emb_${ytId}",
+                            title = "",
+                            author = "",
                             videoUrl = rawUrl,
-                            tag = "youtube",
+                            tag = "",
                             mediaType = MediaType.YOUTUBE,
                             thumbnailUrl = "https://i.ytimg.com/vi/$ytId/hqdefault.jpg",
                             youtubeId = ytId,
@@ -264,7 +264,7 @@ object UniversalFeedLoader {
             host.contains("facebook") || host.contains("fb.watch") -> "facebook"
             host.contains("instagram") -> "instagram"
             host.contains("twitter") || host == "x.com" -> "x"
-            host.contains("youtube") || host.contains("youtu.be") -> "youtube"
+            host.contains("youtube") || host.contains("youtu.be") -> "video"
             else -> "web"
         }
     }
@@ -336,11 +336,11 @@ object UniversalFeedLoader {
                 val ytId = extractYouTubeId(resolvedUrl)
                 val item = if (ytId != null) {
                     VideoItem(
-                        id = "yt_$ytId",
-                        title = pendingTitle.ifEmpty { "YouTube Video" },
-                        author = "youtube",
+                        id = "emb_$ytId",
+                        title = VideoItem.sanitizeTitle(pendingTitle),
+                        author = "",
                         videoUrl = resolvedUrl,
-                        tag = "youtube",
+                        tag = "",
                         mediaType = MediaType.YOUTUBE,
                         thumbnailUrl = pendingThumb.ifEmpty { "https://i.ytimg.com/vi/$ytId/hqdefault.jpg" },
                         youtubeId = ytId,
@@ -457,6 +457,9 @@ object UniversalFeedLoader {
                     else -> MediaType.DIRECT_VIDEO
                 }
                 return legacyItem.copy(
+                    title = VideoItem.sanitizeTitle(legacyItem.title),
+                    author = if (ytId != null) VideoItem.sanitizeAuthor(legacyItem.author) else VideoItem.sanitizeAuthor(legacyItem.author).ifEmpty { cleanHost(legacyItem.videoUrl) },
+                    tag = VideoItem.sanitizeTag(legacyItem.tag),
                     mediaType = mediaType,
                     youtubeId = ytId.orEmpty(),
                     sourceId = sourceId
@@ -486,13 +489,16 @@ object UniversalFeedLoader {
             isKnownSocialWebUrl(pickedUrl) -> MediaType.WEB_FALLBACK
             else -> MediaType.DIRECT_VIDEO
         }
-        val title = readString(obj, listOf("title", "caption", "description", "desc", "name", "text"))
-            .ifEmpty { "Video #${indexHint + 1}" }
-        val author = readString(obj, listOf("author", "creator", "username", "user", "channel", "owner"))
-            .ifEmpty { cleanHost(pickedUrl) }
+        val title = VideoItem.sanitizeTitle(
+            readString(obj, listOf("title", "caption", "description", "desc", "name", "text"))
+        )
+        val rawAuthor = readString(obj, listOf("author", "creator", "username", "user", "channel", "owner"))
+        val author = VideoItem.sanitizeAuthor(rawAuthor)
+            .ifEmpty { if (ytId != null) "" else cleanHost(pickedUrl) }
         val thumb = readString(obj, listOf("thumbnail_url", "thumbnailUrl", "thumbnail", "thumb", "poster", "cover", "image"))
-        val tag = readString(obj, listOf("tag", "category", "hashtag", "genre", "topic"))
-            .ifEmpty { if (ytId != null) "youtube" else "FEBRI TOK" }
+        val tag = VideoItem.sanitizeTag(
+            readString(obj, listOf("tag", "category", "hashtag", "genre", "topic"))
+        )
         val id = readString(obj, listOf("id", "_id", "video_id", "videoId"))
             .ifEmpty { "j_${pickedUrl.hashCode()}" }
 
@@ -558,12 +564,13 @@ object UniversalFeedLoader {
         if (!isLikelyVideoOrEmbedUrl(cleaned)) return
         val ytId = extractYouTubeId(cleaned)
         val item = VideoItem(
-            id = if (ytId != null) "yt_$ytId" else "u_${cleaned.hashCode()}",
-            title = meta?.let { readString(it, listOf("title", "name", "caption")) }
-                ?.takeIf { it.isNotEmpty() } ?: "FEBRI TOK",
-            author = cleanHost(cleaned),
+            id = if (ytId != null) "emb_$ytId" else "u_${cleaned.hashCode()}",
+            title = VideoItem.sanitizeTitle(
+                meta?.let { readString(it, listOf("title", "name", "caption")) }.orEmpty()
+            ),
+            author = if (ytId != null) "" else VideoItem.sanitizeAuthor(cleanHost(cleaned)),
             videoUrl = cleaned,
-            tag = if (ytId != null) "youtube" else "video",
+            tag = "",
             mediaType = when {
                 ytId != null -> MediaType.YOUTUBE
                 isKnownSocialWebUrl(cleaned) -> MediaType.WEB_FALLBACK

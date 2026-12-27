@@ -84,6 +84,19 @@ class AppPreferences(context: Context) {
         prefs.edit().putStringSet(KEY_SAVED_OFFLINE_IDS, HashSet(ids)).apply()
     }
 
+    fun getFollowedCreators(): Set<String> =
+        prefs.getStringSet(KEY_FOLLOWED_CREATORS, emptySet())?.toSet().orEmpty()
+
+    fun setFollowedCreators(handles: Set<String>) {
+        prefs.edit().putStringSet(KEY_FOLLOWED_CREATORS, HashSet(handles)).apply()
+    }
+
+    var liveChannelUrl: String
+        get() = prefs.getString(KEY_LIVE_CHANNEL_URL, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_LIVE_CHANNEL_URL, value.trim()).apply()
+        }
+
     fun getCachedVideos(): List<VideoItem> {
         val raw = prefs.getString(KEY_CACHED_VIDEOS, "").orEmpty()
         return VideoItem.listFromJsonString(raw)
@@ -149,6 +162,8 @@ class AppPreferences(context: Context) {
         private const val KEY_MUTED = "is_muted"
         private const val KEY_LIKED_IDS = "liked_video_ids"
         private const val KEY_SAVED_OFFLINE_IDS = "saved_offline_ids"
+        private const val KEY_FOLLOWED_CREATORS = "followed_creators"
+        private const val KEY_LIVE_CHANNEL_URL = "live_channel_url"
         private const val KEY_CACHED_VIDEOS = "cached_videos_json"
         private const val KEY_LOCAL_VIDEOS = "local_videos_json"
         private const val KEY_AUTH_USER = "auth_user_json"

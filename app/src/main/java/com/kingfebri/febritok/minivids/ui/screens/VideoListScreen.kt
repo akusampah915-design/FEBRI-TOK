@@ -198,21 +198,32 @@ fun VideoListScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = video.title,
+                                text = video.displayTitle.ifEmpty { "FEBRI TOK" },
                                 color = MiniVidsColors.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "@${video.author.removePrefix("@")}  •  #${video.tag.removePrefix("#")}",
-                                color = MiniVidsColors.TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val metaLine = buildString {
+                                val a = video.displayAuthor
+                                val t = video.displayTag
+                                if (a.isNotEmpty()) append("@$a")
+                                if (t.isNotEmpty()) {
+                                    if (isNotEmpty()) append("  •  ")
+                                    append("#$t")
+                                }
+                            }
+                            if (metaLine.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = metaLine,
+                                    color = MiniVidsColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         if (isOfflineTab) {
