@@ -3,6 +3,7 @@ package com.kingfebri.febritok.minivids.data.local
 import android.content.Context
 import com.kingfebri.febritok.minivids.data.model.AuthUser
 import com.kingfebri.febritok.minivids.data.model.ChatMessage
+import com.kingfebri.febritok.minivids.data.model.FeedSource
 import com.kingfebri.febritok.minivids.data.model.VideoComment
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 
@@ -17,6 +18,33 @@ class AppPreferences(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_API_URL, value.trim()).apply()
         }
+
+    fun getFeedSources(): List<FeedSource> {
+        val raw = prefs.getString(KEY_FEED_SOURCES, "").orEmpty()
+        val parsed = FeedSource.listFromJsonString(raw)
+        if (parsed.isNotEmpty()) return parsed
+        // Seamless one-time migration from legacy single apiUrl
+        val legacyUrl = apiUrl.trim()
+        return if (legacyUrl.isNotEmpty()) {
+            val migrated = listOf(
+                FeedSource(
+                    id = "src_${legacyUrl.hashCode()}",
+                    url = legacyUrl,
+                    enabled = true
+                )
+            )
+            saveFeedSources(migrated)
+            migrated
+        } else {
+            emptyList()
+        }
+    }
+
+    fun saveFeedSources(sources: List<FeedSource>) {
+        prefs.edit()
+            .putString(KEY_FEED_SOURCES, FeedSource.listToJsonString(sources))
+            .apply()
+    }
 
     var googleWebClientId: String
         get() = prefs.getString(KEY_GOOGLE_WEB_CLIENT_ID, "").orEmpty()
@@ -114,6 +142,7 @@ class AppPreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "minivids_febritok_prefs"
         private const val KEY_API_URL = "api_url"
+        private const val KEY_FEED_SOURCES = "feed_sources_json"
         private const val KEY_GOOGLE_WEB_CLIENT_ID = "google_web_client_id"
         private const val KEY_PROFILE_PHOTO_PATH = "profile_photo_path"
         private const val KEY_PROFILE_PHOTO_VERSION = "profile_photo_version"

@@ -161,7 +161,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onOpenOwnProfile = { viewModel.selectTab(AppTab.PROFILE) },
                             onToggleSaveOffline = { viewModel.toggleSaveOffline(it) },
                             onToggleMute = { viewModel.toggleMute() },
-                            onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
+                            onRefresh = { viewModel.refreshVideos(showSuccessToast = true, shuffle = true) },
                             onPickGalleryVideo = openGalleryVideoPicker,
                             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                             onShowMessage = { transientMessage = it }
@@ -213,8 +213,14 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                         SettingsScreen(
                             uiState = uiState,
                             onBack = { viewModel.selectTab(AppTab.PROFILE) },
-                            onSaveApiUrl = { viewModel.updateApiUrlAndRefresh(it) },
-                            onRefresh = { viewModel.refreshVideos(showSuccessToast = true) },
+                            onAddSource = { url, hName, hVal ->
+                                viewModel.addFeedSource(url, hName, hVal)
+                            },
+                            onToggleSource = { viewModel.toggleFeedSource(it) },
+                            onRemoveSource = { viewModel.removeFeedSource(it) },
+                            onRefreshAndShuffle = {
+                                viewModel.refreshVideos(showSuccessToast = true, shuffle = true)
+                            },
                             onPickGalleryVideo = openGalleryVideoPicker,
                             onSignInWithGoogle = { viewModel.signInWithGoogle(activityContext) },
                             onSignOut = { viewModel.signOut() },

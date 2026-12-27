@@ -3,13 +3,23 @@ package com.kingfebri.febritok.minivids.data.model
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class MediaType {
+    DIRECT_VIDEO,
+    YOUTUBE,
+    WEB_FALLBACK
+}
+
 data class VideoItem(
     val id: String,
     val title: String,
     val author: String,
     val videoUrl: String,
     val tag: String = "FEBRI TOK",
-    val isLocal: Boolean = videoUrl.startsWith("content://") || videoUrl.startsWith("file://")
+    val isLocal: Boolean = videoUrl.startsWith("content://") || videoUrl.startsWith("file://"),
+    val mediaType: MediaType = MediaType.DIRECT_VIDEO,
+    val thumbnailUrl: String = "",
+    val youtubeId: String = "",
+    val sourceId: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -18,17 +28,24 @@ data class VideoItem(
         put("video_url", videoUrl)
         put("tag", tag)
         put("is_local", isLocal)
+        put("media_type", mediaType.name)
+        put("thumbnail_url", thumbnailUrl)
+        put("youtube_id", youtubeId)
+        put("source_id", sourceId)
     }
 
     companion object {
         private val URL_KEYS = listOf(
             "video_url", "videoUrl", "url", "src", "stream_url",
-            "streamUrl", "media_url", "mediaUrl", "link", "file", "mp4"
+            "streamUrl", "media_url", "mediaUrl", "link", "file", "mp4", "hls", "m3u8"
         )
         private val ID_KEYS = listOf("id", "_id", "video_id", "videoId", "uid")
         private val TITLE_KEYS = listOf("title", "caption", "description", "desc", "name", "text")
         private val AUTHOR_KEYS = listOf(
             "author", "creator", "username", "user", "channel", "owner", "author_name"
+        )
+        private val THUMB_KEYS = listOf(
+            "thumbnail_url", "thumbnailUrl", "thumbnail", "thumb", "poster", "cover", "image", "picture"
         )
         private val TAG_KEYS = listOf("tag", "category", "hashtag", "genre", "topic", "tags")
 
@@ -75,12 +92,21 @@ data class VideoItem(
             val title = firstNonEmptyString(obj, TITLE_KEYS)
                 .ifEmpty { "Video #${fallbackIndex + 1}" }
             val author = firstNonEmptyString(obj, AUTHOR_KEYS)
-                .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "lokal" else "kreator" }
+                .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "febritok" else "kreator" }
+            val thumb = firstNonEmptyString(obj, THUMB_KEYS)
             val tag = firstNonEmptyString(obj, TAG_KEYS)
-                .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "Lokal" else "FEBRI TOK" }
+                .ifEmpty { "FEBRI TOK" }
             val isLocal = obj.optBoolean("is_local", false) ||
                 url.startsWith("content://") ||
                 url.startsWith("file://")
+            val rawType = obj.optString("media_type").trim()
+            val mediaType = try {
+                if (rawType.isNotEmpty()) MediaType.valueOf(rawType) else MediaType.DIRECT_VIDEO
+            } catch (_: Exception) {
+                MediaType.DIRECT_VIDEO
+            }
+            val youtubeId = obj.optString("youtube_id").trim()
+            val sourceId = obj.optString("source_id").trim()
 
             return VideoItem(
                 id = id,
@@ -88,7 +114,11 @@ data class VideoItem(
                 author = author,
                 videoUrl = url,
                 tag = tag,
-                isLocal = isLocal
+                isLocal = isLocal,
+                mediaType = mediaType,
+                thumbnailUrl = thumb,
+                youtubeId = youtubeId,
+                sourceId = sourceId
             )
         }
 

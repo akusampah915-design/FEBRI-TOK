@@ -59,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,10 +87,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.kingfebri.febritok.minivids.R
+import com.kingfebri.febritok.minivids.data.model.MediaType
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.ui.MainUiState
 import com.kingfebri.febritok.minivids.ui.components.CommentsBottomSheet
 import com.kingfebri.febritok.minivids.ui.components.ProfileAvatar
+import com.kingfebri.febritok.minivids.ui.components.WebMediaPlayer
 import com.kingfebri.febritok.minivids.ui.theme.MiniVidsColors
 import kotlinx.coroutines.delay
 
@@ -120,7 +123,7 @@ fun VideoFeedScreen(
 
     if (videos.isEmpty()) {
         EmptyFeedState(
-            apiUrl = uiState.apiUrl,
+            hasSources = uiState.hasActiveSources,
             isLoading = uiState.isLoading,
             isOffline = !uiState.isOnline,
             onRefresh = onRefresh,
@@ -153,12 +156,13 @@ fun VideoFeedScreen(
         onPageActive(current, next)
     }
 
-    LaunchedEffect(exoPlayer, uiState.isPlaying) {
+    LaunchedEffect(exoPlayer, uiState.isPlaying, uiState.activeVideoId) {
         while (true) {
-            val duration = exoPlayer.duration
-            val position = exoPlayer.currentPosition
-            playbackProgress = if (duration > 0L) {
-                (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            val active = videos.firstOrNull { it.id == uiState.activeVideoId }
+            playbackProgress = if (active?.mediaType == MediaType.DIRECT_VIDEO) {
+                val duration = exoPlayer.duration
+                val position = exoPlayer.currentPosition
+                if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
             } else {
                 0f
             }
@@ -185,6 +189,7 @@ fun VideoFeedScreen(
         ) { page ->
             val video = videos[page]
             val isActivePage = page == pagerState.settledPage
+            val isDirectVideo = video.mediaType == MediaType.DIRECT_VIDEO
             val isLiked = video.id in uiState.likedIds
             val isSaved = video.id in uiState.savedOfflineIds
             val cacheProgress = uiState.cachingProgress[video.id]
@@ -196,37 +201,58 @@ fun VideoFeedScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MiniVidsColors.Background)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        if (isActivePage) {
-                            val nowPlaying = onTogglePlayPause()
-                            lastTapWasPlay = nowPlaying
-                            showTapIndicator = true
+                    .then(
+                        if (isDirectVideo) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (isActivePage) {
+                                    val nowPlaying = onTogglePlayPause()
+                                    lastTapWasPlay = nowPlaying
+                                    showTapIndicator = true
+                                }
+                            }
+                        } else {
+                            Modifier
                         }
-                    }
+                    )
             ) {
                 if (isActivePage) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                keepScreenOn = true
-                                player = exoPlayer
+                    when (video.mediaType) {
+                        MediaType.DIRECT_VIDEO -> {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        keepScreenOn = true
+                                        player = exoPlayer
+                                    }
+                                },
+                                update = { view ->
+                                    if (view.player !== exoPlayer) {
+                                        view.player = exoPlayer
+                                    }
+                                },
+                                onRelease = { view ->
+                                    view.player = null
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        MediaType.YOUTUBE, MediaType.WEB_FALLBACK -> {
+                            key(video.id) {
+                                WebMediaPlayer(
+                                    url = video.videoUrl,
+                                    mediaType = video.mediaType,
+                                    youtubeId = video.youtubeId,
+                                    isMuted = uiState.isMuted,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
-                        },
-                        update = { view ->
-                            if (view.player !== exoPlayer) {
-                                view.player = exoPlayer
-                            }
-                        },
-                        onRelease = { view ->
-                            view.player = null
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+                    }
                 } else {
                     Box(
                         modifier = Modifier
@@ -247,18 +273,20 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // Soft bottom scrim for crisp caption & icon legibility
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(250.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xC2000000))
+                // Bottom scrim (only full width on direct video so WebView bottom stays interactive)
+                if (isDirectVideo) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(250.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color(0xC2000000))
+                                )
                             )
-                        )
-                )
+                    )
+                }
 
                 // Soft top scrim for watermark legibility
                 Box(
@@ -293,7 +321,7 @@ fun VideoFeedScreen(
                         .padding(start = 16.dp, top = 14.dp)
                 )
 
-                // Minimal top-right controls (no noisy labels)
+                // Minimal top-right controls (Refresh + Shuffle)
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -335,7 +363,7 @@ fun VideoFeedScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Muat Ulang",
+                                contentDescription = "Muat Ulang & Acak",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -343,7 +371,7 @@ fun VideoFeedScreen(
                     }
                 }
 
-                if (isActivePage && uiState.playbackError != null) {
+                if (isActivePage && isDirectVideo && uiState.playbackError != null) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -365,7 +393,7 @@ fun VideoFeedScreen(
                             Text("Coba Lagi", color = MiniVidsColors.AccentRed, fontWeight = FontWeight.Bold)
                         }
                     }
-                } else if (isActivePage && uiState.isBuffering) {
+                } else if (isActivePage && isDirectVideo && uiState.isBuffering) {
                     CircularProgressIndicator(
                         color = Color(0xCCFFFFFF),
                         strokeWidth = 2.5.dp,
@@ -376,7 +404,7 @@ fun VideoFeedScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = isActivePage && showTapIndicator && uiState.playbackError == null,
+                    visible = isActivePage && isDirectVideo && showTapIndicator && uiState.playbackError == null,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.Center)
@@ -416,7 +444,7 @@ fun VideoFeedScreen(
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 4f)
+                                shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 4f)
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -431,7 +459,7 @@ fun VideoFeedScreen(
                             color = Color(0xF2FFFFFF),
                             fontSize = 14.sp,
                             lineHeight = 19.sp,
-                            shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 4f)
+                            shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 4f)
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -445,7 +473,7 @@ fun VideoFeedScreen(
                             color = Color(0xCCFFFFFF),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 3f)
+                            shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
                         )
                     )
                 }
@@ -458,7 +486,6 @@ fun VideoFeedScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Clickable Creator Avatar
                     ProfileAvatar(
                         photoPath = uiState.profilePhotoPath,
                         photoVersion = uiState.profilePhotoVersion,
@@ -469,7 +496,6 @@ fun VideoFeedScreen(
                         onClick = { onOpenCreatorProfile(video.author) }
                     )
 
-                    // Like
                     FeedActionButton(
                         icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         label = null,
@@ -477,7 +503,6 @@ fun VideoFeedScreen(
                         onClick = { onToggleLike(video) }
                     )
 
-                    // Comment button (count shown only when > 0, clean icon when 0)
                     FeedActionButton(
                         icon = Icons.Rounded.ChatBubble,
                         label = if (commentCount > 0) commentCount.toString() else null,
@@ -485,8 +510,7 @@ fun VideoFeedScreen(
                         onClick = { onOpenComments(video) }
                     )
 
-                    // Save for offline (only on streaming videos)
-                    if (!video.isLocal) {
+                    if (isDirectVideo && !video.isLocal) {
                         if (cacheProgress != null) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -523,19 +547,19 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // Mute / Unmute
-                    FeedActionButton(
-                        icon = if (uiState.isMuted) {
-                            Icons.AutoMirrored.Rounded.VolumeOff
-                        } else {
-                            Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        label = null,
-                        tint = Color.White,
-                        onClick = onToggleMute
-                    )
+                    if (isDirectVideo) {
+                        FeedActionButton(
+                            icon = if (uiState.isMuted) {
+                                Icons.AutoMirrored.Rounded.VolumeOff
+                            } else {
+                                Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            label = null,
+                            tint = Color.White,
+                            onClick = onToggleMute
+                        )
+                    }
 
-                    // Share
                     FeedActionButton(
                         icon = Icons.Rounded.Share,
                         label = null,
@@ -546,19 +570,20 @@ fun VideoFeedScreen(
             }
         }
 
-        // Ultra-thin bottom progress line
-        LinearProgressIndicator(
-            progress = { playbackProgress },
-            color = MiniVidsColors.AccentRed,
-            trackColor = Color(0x33FFFFFF),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .align(Alignment.BottomCenter)
-        )
+        // Ultra-thin bottom progress line for direct ExoPlayer video
+        if (videos.firstOrNull { it.id == uiState.activeVideoId }?.mediaType == MediaType.DIRECT_VIDEO) {
+            LinearProgressIndicator(
+                progress = { playbackProgress },
+                color = MiniVidsColors.AccentRed,
+                trackColor = Color(0x33FFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .align(Alignment.BottomCenter)
+            )
+        }
     }
 
-    // Comments ModalBottomSheet
     if (uiState.commentsSheetVideo != null) {
         CommentsBottomSheet(
             comments = uiState.activeComments,
@@ -575,7 +600,6 @@ fun VideoFeedScreen(
         )
     }
 
-    // Clean Share Dialog (never exposes content:// or raw file paths)
     infoDialogVideo?.let { video ->
         val hasWebLink = video.videoUrl.startsWith("http://") || video.videoUrl.startsWith("https://")
         VideoShareDialog(
@@ -637,7 +661,7 @@ private fun FeedActionButton(
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    shadow = Shadow(Color(0xAA000000), Offset(0f, 1f), 3f)
+                    shadow = Shadow(Color(0xCC000000), Offset(0f, 1f), 3f)
                 ),
                 maxLines = 1
             )
@@ -719,7 +743,7 @@ private fun VideoShareDialog(
 
 @Composable
 private fun EmptyFeedState(
-    apiUrl: String,
+    hasSources: Boolean,
     isLoading: Boolean,
     isOffline: Boolean,
     onRefresh: () -> Unit,
@@ -766,9 +790,9 @@ private fun EmptyFeedState(
 
             Text(
                 text = when {
-                    isLoading -> "Memuat video..."
+                    isLoading -> "Memuat feed..."
                     isOffline -> "Sedang offline. Pilih video dari galeri untuk mulai menonton."
-                    else -> "Pilih video dari galeri atau atur sumber feed di Setelan."
+                    else -> "Tambahkan tautan sumber feed di Setelan atau pilih video dari galeri."
                 },
                 color = MiniVidsColors.TextSecondary,
                 fontSize = 13.sp,
@@ -801,7 +825,7 @@ private fun EmptyFeedState(
                         Text("Setelan", color = Color.White)
                     }
 
-                    if (apiUrl.isNotBlank()) {
+                    if (hasSources) {
                         OutlinedButton(
                             onClick = onRefresh,
                             shape = RoundedCornerShape(10.dp)

@@ -27,10 +27,12 @@ import com.kingfebri.febritok.minivids.data.local.ProfilePhotoManager
 import com.kingfebri.febritok.minivids.data.model.AuthUser
 import com.kingfebri.febritok.minivids.data.model.ChatMessage
 import com.kingfebri.febritok.minivids.data.model.ChatThread
+import com.kingfebri.febritok.minivids.data.model.FeedSource
+import com.kingfebri.febritok.minivids.data.model.MediaType
 import com.kingfebri.febritok.minivids.data.model.VideoComment
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.data.network.NetworkUtils
-import com.kingfebri.febritok.minivids.data.network.VideoApiClient
+import com.kingfebri.febritok.minivids.data.network.UniversalFeedLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,11 +56,11 @@ data class MainUiState(
     val videos: List<VideoItem> = emptyList(),
     val localVideos: List<VideoItem> = emptyList(),
     val allKnownVideos: List<VideoItem> = emptyList(),
+    val feedSources: List<FeedSource> = emptyList(),
     val likedIds: Set<String> = emptySet(),
     val savedOfflineIds: Set<String> = emptySet(),
     val cachedVideoUrls: Set<String> = emptySet(),
     val cachingProgress: Map<String, Float> = emptyMap(),
-    val apiUrl: String = "",
     val googleWebClientId: String = "",
     val isLoading: Boolean = false,
     val isOfflineMode: Boolean = false,
@@ -106,6 +108,9 @@ data class MainUiState(
     val ownHandle: String
         get() = authUser?.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
             ?: "kingfebri"
+
+    val hasActiveSources: Boolean
+        get() = feedSources.any { it.enabled }
 }
 
 @OptIn(UnstableApi::class)
@@ -115,7 +120,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            apiUrl = prefs.apiUrl,
+            feedSources = prefs.getFeedSources(),
             googleWebClientId = prefs.googleWebClientId,
             likedIds = prefs.getLikedIds(),
             savedOfflineIds = prefs.getSavedOfflineIds(),
@@ -220,6 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cachedHistory = withContext(Dispatchers.IO) { prefs.getCachedVideos() }
             val combined = mergeVideoLists(cachedHistory, savedLocal)
             val online = NetworkUtils.isOnline(appContext)
+            val hasEnabledSources = _uiState.value.feedSources.any { it.enabled }
 
             _uiState.update {
                 it.copy(
@@ -232,8 +238,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             refreshCacheIndex()
 
-            if (prefs.apiUrl.isNotBlank() && online) {
-                refreshVideos(showSuccessToast = false)
+            if (hasEnabledSources && online) {
+                refreshVideos(showSuccessToast = false, shuffle = true)
             } else if (!online && combined.isNotEmpty()) {
                 fallbackToCachedVideos("Mode offline")
             }
@@ -282,24 +288,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(viewedCreatorName = null) }
     }
 
-    fun updateApiUrlAndRefresh(newUrl: String) {
-        val cleaned = newUrl.trim()
-        prefs.apiUrl = cleaned
-        _uiState.update { it.copy(apiUrl = cleaned) }
-        if (cleaned.isEmpty()) {
-            showMessage("Sumber video dikosongkan")
+    // --- Multi-Source Universal Feed Management ---
+
+    fun addFeedSource(rawUrl: String, headerName: String = "", headerValue: String = "") {
+        val cleanedUrl = rawUrl.trim()
+        if (!UniversalFeedLoader.isValidHttpUrl(cleanedUrl)) {
+            showMessage("URL tidak valid — gunakan http:// atau https://")
             return
         }
-        refreshVideos(showSuccessToast = true)
+        val current = _uiState.value.feedSources
+        val newSource = FeedSource(
+            id = "src_${cleanedUrl.hashCode()}",
+            url = cleanedUrl,
+            enabled = true,
+            headerName = headerName.trim(),
+            headerValue = headerValue.trim()
+        )
+        val updated = (current.filterNot { it.url.equals(cleanedUrl, ignoreCase = true) }) + newSource
+        prefs.saveFeedSources(updated)
+        prefs.apiUrl = cleanedUrl
+        _uiState.update { it.copy(feedSources = updated) }
+        refreshVideos(showSuccessToast = true, shuffle = true)
     }
 
-    fun refreshVideos(showSuccessToast: Boolean = true) {
-        val url = _uiState.value.apiUrl.trim()
+    fun toggleFeedSource(sourceId: String) {
+        val updated = _uiState.value.feedSources.map { src ->
+            if (src.id == sourceId) src.copy(enabled = !src.enabled) else src
+        }
+        prefs.saveFeedSources(updated)
+        _uiState.update { it.copy(feedSources = updated) }
+        refreshVideos(showSuccessToast = false, shuffle = true)
+    }
+
+    fun removeFeedSource(sourceId: String) {
+        val updated = _uiState.value.feedSources.filterNot { it.id == sourceId }
+        prefs.saveFeedSources(updated)
+        val updatedFeed = _uiState.value.videos.filterNot { it.sourceId == sourceId }
+        val updatedKnown = _uiState.value.allKnownVideos.filterNot { it.sourceId == sourceId }
+        prefs.saveCachedVideos(updatedKnown.filterNot { it.isLocal })
+        _uiState.update {
+            it.copy(
+                feedSources = updated,
+                videos = updatedFeed,
+                allKnownVideos = updatedKnown
+            )
+        }
+        showMessage("Sumber dihapus")
+    }
+
+    fun refreshVideos(showSuccessToast: Boolean = true, shuffle: Boolean = true) {
+        val enabledSources = _uiState.value.feedSources.filter { it.enabled }
         val online = NetworkUtils.isOnline(appContext)
         _uiState.update { it.copy(isOnline = online) }
 
-        if (url.isEmpty()) {
-            showMessage("Tambahkan tautan sumber di Setelan atau pilih video dari galeri")
+        if (enabledSources.isEmpty()) {
+            val localOnly = _uiState.value.localVideos
+            _uiState.update { it.copy(videos = localOnly) }
+            if (showSuccessToast) {
+                showMessage("Tambahkan sumber URL di Setelan atau pilih video dari galeri")
+            }
             return
         }
 
@@ -310,34 +357,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val result = VideoApiClient.fetchVideos(url)
-            result.fold(
-                onSuccess = { fetched ->
-                    val localList = _uiState.value.localVideos
-                    val feedWithLocal = mergeVideoLists(fetched, localList)
-                    val mergedKnown = mergeVideoLists(feedWithLocal, _uiState.value.allKnownVideos)
-                    withContext(Dispatchers.IO) {
-                        prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
+            val loadedItems = LinkedHashMap<String, VideoItem>()
+            val errors = mutableListOf<String>()
+
+            for (source in enabledSources) {
+                val result = UniversalFeedLoader.loadSource(source)
+                result.fold(
+                    onSuccess = { items ->
+                        items.forEach { loadedItems.putIfAbsent(it.videoUrl, it) }
+                    },
+                    onFailure = { err ->
+                        errors.add(err.localizedMessage ?: "Gagal memuat")
                     }
-                    _uiState.update {
-                        it.copy(
-                            videos = feedWithLocal,
-                            allKnownVideos = mergedKnown,
-                            isLoading = false,
-                            isOfflineMode = false,
-                            isOnline = true
-                        )
-                    }
-                    refreshCacheIndex()
-                    if (showSuccessToast) {
-                        showMessage("Feed diperbarui")
-                    }
-                },
-                onFailure = {
-                    _uiState.update { it.copy(isLoading = false) }
-                    fallbackToCachedVideos("Menampilkan video tersimpan")
+                )
+            }
+
+            _uiState.update { it.copy(isLoading = false) }
+
+            if (loadedItems.isNotEmpty()) {
+                val remoteList = loadedItems.values.toList()
+                val combined = (remoteList + _uiState.value.localVideos).distinctBy { it.id }
+                val finalFeed = if (shuffle && combined.size > 1) combined.shuffled() else combined
+                val mergedKnown = mergeVideoLists(remoteList, _uiState.value.allKnownVideos)
+
+                withContext(Dispatchers.IO) {
+                    prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
                 }
-            )
+
+                _uiState.update {
+                    it.copy(
+                        videos = finalFeed,
+                        allKnownVideos = mergedKnown,
+                        isOfflineMode = false,
+                        isOnline = true,
+                        targetPageIndex = 0
+                    )
+                }
+                refreshCacheIndex()
+
+                if (showSuccessToast) {
+                    val msg = if (errors.isEmpty()) {
+                        "${remoteList.size} item dimuat & diacak"
+                    } else {
+                        "${remoteList.size} item dimuat (sebagian sumber gagal: ${errors.first()})"
+                    }
+                    showMessage(msg)
+                }
+            } else {
+                val reason = errors.firstOrNull() ?: "Tidak ada video ditemukan"
+                fallbackToCachedVideos(reason)
+            }
         }
     }
 
@@ -348,7 +417,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val combined = mergeVideoLists(savedLocal, savedHistory)
             val cachedUrls = withContext(Dispatchers.IO) {
                 combined
-                    .filter { MediaCacheManager.isVideoCached(appContext, it.videoUrl) }
+                    .filter { it.mediaType == MediaType.DIRECT_VIDEO && MediaCacheManager.isVideoCached(appContext, it.videoUrl) }
                     .map { it.videoUrl }
                     .toSet()
             }
@@ -367,7 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     localVideos = savedLocal,
                     allKnownVideos = if (combined.isNotEmpty()) combined else it.allKnownVideos,
                     cachedVideoUrls = cachedUrls,
-                    isOfflineMode = true,
+                    isOfflineMode = !NetworkUtils.isOnline(appContext),
                     isLoading = false
                 )
             }
@@ -399,7 +468,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         author = authorName,
                         videoUrl = uri.toString(),
                         tag = "fyp",
-                        isLocal = true
+                        isLocal = true,
+                        mediaType = MediaType.DIRECT_VIDEO
                     )
                 }
             }
@@ -470,6 +540,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playVideoAt(video: VideoItem, nextVideo: VideoItem? = null) {
+        if (video.mediaType != MediaType.DIRECT_VIDEO) {
+            // Pause ExoPlayer immediately so audio never overlaps with YouTube / WebView
+            preCacheJob?.cancel()
+            exoPlayer.pause()
+            _uiState.update {
+                it.copy(
+                    activeVideoId = video.id,
+                    playbackError = null,
+                    isBuffering = false,
+                    isPlaying = false
+                )
+            }
+            observeCommentCountForActiveVideo(video.id)
+            return
+        }
+
         if (currentLoadedUrl != video.videoUrl) {
             currentLoadedUrl = video.videoUrl
             _uiState.update {
@@ -601,7 +687,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         preCacheJob = viewModelScope.launch(Dispatchers.IO) {
             delay(1_200)
-            if (!current.isLocal && !MediaCacheManager.isVideoFullyCached(appContext, current.videoUrl)) {
+            if (current.mediaType == MediaType.DIRECT_VIDEO &&
+                !current.isLocal &&
+                !current.videoUrl.lowercase().contains(".m3u8") &&
+                !MediaCacheManager.isVideoFullyCached(appContext, current.videoUrl)
+            ) {
                 MediaCacheManager.cacheVideo(
                     context = appContext,
                     videoUrl = current.videoUrl,
@@ -609,7 +699,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 refreshCacheIndex()
             }
-            if (next != null && !next.isLocal && !MediaCacheManager.isVideoCached(appContext, next.videoUrl)) {
+            if (next != null &&
+                next.mediaType == MediaType.DIRECT_VIDEO &&
+                !next.isLocal &&
+                !next.videoUrl.lowercase().contains(".m3u8") &&
+                !MediaCacheManager.isVideoCached(appContext, next.videoUrl)
+            ) {
                 MediaCacheManager.cacheVideo(
                     context = appContext,
                     videoUrl = next.videoUrl,
@@ -639,7 +734,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resumeIfOnHome() {
-        if (_uiState.value.currentTab == AppTab.HOME && currentLoadedUrl != null) {
+        val activeId = _uiState.value.activeVideoId
+        val active = _uiState.value.videos.firstOrNull { it.id == activeId }
+        if (_uiState.value.currentTab == AppTab.HOME &&
+            currentLoadedUrl != null &&
+            active?.mediaType == MediaType.DIRECT_VIDEO
+        ) {
             exoPlayer.playWhenReady = true
         }
     }
@@ -674,6 +774,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleSaveOffline(video: VideoItem) {
         if (video.isLocal) {
             removeLocalVideo(video)
+            return
+        }
+        if (video.mediaType != MediaType.DIRECT_VIDEO) {
+            showMessage("Tautan web tidak dapat disimpan ke cache")
             return
         }
 
@@ -794,7 +898,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val known = _uiState.value.allKnownVideos
             val cachedUrls = known
-                .filter { MediaCacheManager.isVideoCached(appContext, it.videoUrl) }
+                .filter { it.mediaType == MediaType.DIRECT_VIDEO && MediaCacheManager.isVideoCached(appContext, it.videoUrl) }
                 .map { it.videoUrl }
                 .toSet()
             val size = MediaCacheManager.getTotalCacheSizeBytes(appContext)
