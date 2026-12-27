@@ -349,7 +349,7 @@ object UniversalFeedLoader {
                 } else {
                     VideoItem(
                         id = "pl_${resolvedUrl.hashCode()}",
-                        title = pendingTitle.ifEmpty { "Video #${items.size + 1}" },
+                        title = pendingTitle,
                         author = cleanHost(resolvedUrl),
                         videoUrl = resolvedUrl,
                         tag = "playlist",

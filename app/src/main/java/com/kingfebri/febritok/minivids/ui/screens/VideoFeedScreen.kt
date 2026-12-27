@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,17 +86,21 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -119,6 +126,7 @@ fun VideoFeedScreen(
     onTargetPageConsumed: () -> Unit,
     onTogglePlayPause: () -> Boolean,
     onToggleLike: (VideoItem) -> Unit,
+    onDoubleTapLike: (VideoItem) -> Unit,
     onToggleFollowCreator: (String) -> Unit,
     onOpenComments: (VideoItem) -> Unit,
     onDismissComments: () -> Unit,
@@ -127,6 +135,7 @@ fun VideoFeedScreen(
     onOpenOwnProfile: () -> Unit,
     onToggleSaveOffline: (VideoItem) -> Unit,
     onToggleMute: () -> Unit,
+    onCyclePlaybackSpeed: () -> Unit,
     onSelectFeedTab: (FeedFilterTab) -> Unit,
     onOpenLive: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -228,12 +237,14 @@ fun VideoFeedScreen(
                     val displayBookmarks = engagement.bookmarks + (if (isSaved) 1 else 0)
                     val displayShares = engagement.shares
 
+                    val tapHearts = remember(video.id) { mutableStateListOf<TapHeartEvent>() }
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black)
                     ) {
-                        // Video Viewport
+                        // Video Viewport with single-tap pause/play & double-tap heart burst
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -241,15 +252,31 @@ fun VideoFeedScreen(
                                 .background(MiniVidsColors.Background)
                                 .then(
                                     if (isDirectVideo) {
-                                        Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            if (isActivePage) {
-                                                val nowPlaying = onTogglePlayPause()
-                                                lastTapWasPlay = nowPlaying
-                                                showTapIndicator = true
-                                            }
+                                        Modifier.pointerInput(video.id, isActivePage) {
+                                            detectTapGestures(
+                                                onTap = {
+                                                    if (isActivePage) {
+                                                        val nowPlaying = onTogglePlayPause()
+                                                        lastTapWasPlay = nowPlaying
+                                                        showTapIndicator = true
+                                                    }
+                                                },
+                                                onDoubleTap = { touchOffset ->
+                                                    if (isActivePage) {
+                                                        tapHearts.add(
+                                                            TapHeartEvent(
+                                                                id = System.nanoTime(),
+                                                                offset = touchOffset,
+                                                                rotationDeg = (-18..18).random().toFloat()
+                                                            )
+                                                        )
+                                                        if (tapHearts.size > 6) {
+                                                            tapHearts.removeAt(0)
+                                                        }
+                                                        onDoubleTapLike(video)
+                                                    }
+                                                }
+                                            )
                                         }
                                     } else {
                                         Modifier
@@ -350,6 +377,16 @@ fun VideoFeedScreen(
                                 isPlayingIcon = lastTapWasPlay,
                                 modifier = Modifier.align(Alignment.Center)
                             )
+
+                            // Double-tap animated heart burst at exact touch position
+                            tapHearts.forEach { heart ->
+                                key(heart.id) {
+                                    DoubleTapHeartPop(
+                                        event = heart,
+                                        onFinished = { tapHearts.remove(heart) }
+                                    )
+                                }
+                            }
 
                             // Right-side vertical action rail matching reference order & style
                             Column(
@@ -571,21 +608,64 @@ fun VideoFeedScreen(
                                     }
 
                                     if (isDirectVideo) {
-                                        Icon(
-                                            imageVector = if (uiState.isMuted) {
-                                                Icons.AutoMirrored.Rounded.VolumeOff
-                                            } else {
-                                                Icons.AutoMirrored.Rounded.VolumeUp
-                                            },
-                                            contentDescription = "Suara",
-                                            tint = Color(0xAAFFFFFF),
+                                        // Quick Mute/Unmute pill
+                                        Box(
                                             modifier = Modifier
-                                                .size(15.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (uiState.isMuted) Color(0x55FF2B55) else Color(0x33FFFFFF))
+                                                .border(
+                                                    width = 0.6.dp,
+                                                    color = if (uiState.isMuted) MiniVidsColors.AccentRed else Color(0x44FFFFFF),
+                                                    shape = RoundedCornerShape(50)
+                                                )
                                                 .clickable(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null,
                                                     onClick = onToggleMute
                                                 )
+                                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (uiState.isMuted) {
+                                                    Icons.AutoMirrored.Rounded.VolumeOff
+                                                } else {
+                                                    Icons.AutoMirrored.Rounded.VolumeUp
+                                                },
+                                                contentDescription = if (uiState.isMuted) "Aktifkan suara" else "Bisukan",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+
+                                        // Quick Playback Speed pill (0.75x / 1x / 1.5x / 2x)
+                                        val speedLabel = if (uiState.playbackSpeed == 1.0f) {
+                                            "1x"
+                                        } else {
+                                            "${uiState.playbackSpeed.toString().removeSuffix(".0")}x"
+                                        }
+                                        val isCustomSpeed = uiState.playbackSpeed != 1.0f
+                                        Text(
+                                            text = speedLabel,
+                                            color = if (isCustomSpeed) MiniVidsColors.AccentCyan else Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (isCustomSpeed) Color(0x3325F4EE) else Color(0x33FFFFFF))
+                                                .border(
+                                                    width = 0.6.dp,
+                                                    color = if (isCustomSpeed) MiniVidsColors.AccentCyan else Color(0x44FFFFFF),
+                                                    shape = RoundedCornerShape(50)
+                                                )
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onCyclePlaybackSpeed
+                                                )
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -814,6 +894,51 @@ fun VideoFeedScreen(
             }
         )
     }
+}
+
+private data class TapHeartEvent(
+    val id: Long,
+    val offset: Offset,
+    val rotationDeg: Float
+)
+
+@Composable
+private fun DoubleTapHeartPop(
+    event: TapHeartEvent,
+    onFinished: () -> Unit
+) {
+    val scale = remember(event.id) { Animatable(0.35f) }
+    val alpha = remember(event.id) { Animatable(1f) }
+    val lift = remember(event.id) { Animatable(0f) }
+    val halfHeartPx = with(LocalDensity.current) { 44.dp.toPx() }
+
+    LaunchedEffect(event.id) {
+        scale.animateTo(1.25f, animationSpec = tween(durationMillis = 160))
+        scale.animateTo(1.0f, animationSpec = tween(durationMillis = 100))
+        lift.animateTo(-72f, animationSpec = tween(durationMillis = 420))
+        alpha.animateTo(0f, animationSpec = tween(durationMillis = 240))
+        onFinished()
+    }
+
+    Icon(
+        imageVector = Icons.Rounded.Favorite,
+        contentDescription = null,
+        tint = MiniVidsColors.AccentRed,
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (event.offset.x - halfHeartPx).roundToInt(),
+                    y = (event.offset.y - halfHeartPx + lift.value).roundToInt()
+                )
+            }
+            .size(88.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = event.rotationDeg
+                this.alpha = alpha.value
+            }
+    )
 }
 
 @Composable

@@ -202,6 +202,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onTargetPageConsumed = { viewModel.consumeTargetPageIndex() },
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onToggleLike = { viewModel.toggleLike(it) },
+                            onDoubleTapLike = { viewModel.likeVideoFromDoubleTap(it) },
                             onToggleFollowCreator = { viewModel.toggleFollowCreator(it) },
                             onOpenComments = { viewModel.openCommentsSheet(it) },
                             onDismissComments = { viewModel.closeCommentsSheet() },
@@ -210,6 +211,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                             onOpenOwnProfile = { viewModel.selectTab(AppTab.PROFILE) },
                             onToggleSaveOffline = { viewModel.toggleSaveOffline(it) },
                             onToggleMute = { viewModel.toggleMute() },
+                            onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
                             onSelectFeedTab = { viewModel.selectFeedTab(it) },
                             onOpenLive = { viewModel.openLiveScreen() },
                             onOpenSearch = { viewModel.openSearch() },
@@ -263,6 +265,7 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                                 viewModel.selectTab(AppTab.HOME)
                             },
                             onPlayVideo = { viewModel.openVideoInFeed(it) },
+                            onTogglePinVideo = { viewModel.togglePinVideo(it) },
                             onRemoveVideo = { viewModel.toggleSaveOffline(it) }
                         )
                     }

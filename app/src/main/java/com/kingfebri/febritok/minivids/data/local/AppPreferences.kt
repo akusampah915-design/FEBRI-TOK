@@ -106,6 +106,21 @@ class AppPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_MUTED, value).apply()
         }
 
+    var playbackSpeed: Float
+        get() = prefs.getFloat(KEY_PLAYBACK_SPEED, 1.0f).takeIf {
+            it == 0.75f || it == 1.0f || it == 1.5f || it == 2.0f
+        } ?: 1.0f
+        set(value) {
+            prefs.edit().putFloat(KEY_PLAYBACK_SPEED, value).apply()
+        }
+
+    fun getPinnedVideoIds(): Set<String> =
+        prefs.getStringSet(KEY_PINNED_VIDEO_IDS, emptySet())?.toSet().orEmpty()
+
+    fun setPinnedVideoIds(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_PINNED_VIDEO_IDS, HashSet(ids)).apply()
+    }
+
     fun getLikedIds(): Set<String> =
         prefs.getStringSet(KEY_LIKED_IDS, emptySet())?.toSet().orEmpty()
 
@@ -202,6 +217,8 @@ class AppPreferences(context: Context) {
         private const val KEY_PROFILE_WALLPAPER_PATH = "profile_wallpaper_path"
         private const val KEY_PROFILE_WALLPAPER_VERSION = "profile_wallpaper_version"
         private const val KEY_MUTED = "is_muted"
+        private const val KEY_PLAYBACK_SPEED = "playback_speed"
+        private const val KEY_PINNED_VIDEO_IDS = "pinned_video_ids"
         private const val KEY_LIKED_IDS = "liked_video_ids"
         private const val KEY_SAVED_OFFLINE_IDS = "saved_offline_ids"
         private const val KEY_FOLLOWED_CREATORS = "followed_creators"

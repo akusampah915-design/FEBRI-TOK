@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -117,6 +119,7 @@ fun ProfileScreen(
     onBackFromCreator: () -> Unit,
     onPlayVideo: (VideoItem) -> Unit,
     onRemoveVideo: (VideoItem) -> Unit,
+    onTogglePinVideo: (VideoItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val viewingCreator = uiState.viewedCreatorName
@@ -131,11 +134,18 @@ fun ProfileScreen(
     }
     val hasCustomWallpaper = isOwnProfile && uiState.profileWallpaperPath.isNotBlank()
 
-    val ownGridVideos = remember(uiState.videos, uiState.localVideos) {
+    val ownGridVideos = remember(uiState.videos, uiState.localVideos, uiState.pinnedVideoIds) {
         val map = LinkedHashMap<String, VideoItem>()
         uiState.localVideos.forEach { map[it.id] = it }
         uiState.videos.forEach { if (!map.containsKey(it.id)) map[it.id] = it }
-        map.values.toList()
+        val all = map.values.toList()
+        if (uiState.pinnedVideoIds.isEmpty()) {
+            all
+        } else {
+            val pinned = all.filter { it.id in uiState.pinnedVideoIds }
+            val unpinned = all.filterNot { it.id in uiState.pinnedVideoIds }
+            pinned + unpinned
+        }
     }
 
     val creatorVideos = remember(viewingCreator, uiState.allKnownVideos) {
@@ -842,23 +852,68 @@ fun ProfileScreen(
                             )
                         }
 
-                        // Delete button only on own local videos
-                        if (isOwnProfile && selectedSubTab == ProfileSubTab.FYP && video.isLocal) {
-                            IconButton(
-                                onClick = { onRemoveVideo(video) },
+                        // "Disematkan" badge at top-left for pinned FYP videos
+                        val isPinned = isOwnProfile && selectedSubTab == ProfileSubTab.FYP && video.id in uiState.pinnedVideoIds
+                        if (isPinned) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MiniVidsColors.AccentRed)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Disematkan",
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        // Compact Pin/Unpin (+ Delete for local videos) controls on own FYP tab
+                        if (isOwnProfile && selectedSubTab == ProfileSubTab.FYP) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(4.dp)
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x77000000))
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Hapus",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                                IconButton(
+                                    onClick = { onTogglePinVideo(video) },
+                                    modifier = Modifier
+                                        .size(25.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isPinned) MiniVidsColors.AccentRed.copy(alpha = 0.9f) else Color(0x77000000)
+                                        )
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "Lepas Sematan" else "Sematkan",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                if (video.isLocal) {
+                                    IconButton(
+                                        onClick = { onRemoveVideo(video) },
+                                        modifier = Modifier
+                                            .size(25.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x77000000))
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Hapus",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

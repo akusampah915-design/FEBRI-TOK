@@ -75,6 +75,9 @@ data class VideoItem(
         private val MOMEN_LABEL_REGEX = Regex(
             "(?i)^momen(\\s+\\d+)?\\s*$"
         )
+        private val GENERIC_VIDEO_LABEL_REGEX = Regex(
+            "(?i)^(video|clip|klip|vid|item|file)(\\s*[#_\\-]?\\s*\\d+\\s*)?$"
+        )
 
         fun sanitizeTitle(raw: String): String {
             var s = raw.trim()
@@ -85,8 +88,8 @@ data class VideoItem(
             ) {
                 return ""
             }
-            // Hide auto-generated "Momen 1", "Momen 2", etc.
-            if (MOMEN_LABEL_REGEX.matches(s)) {
+            // Hide auto-generated "Momen 1", "video 1", "video 2", "Video #3", etc.
+            if (MOMEN_LABEL_REGEX.matches(s) || GENERIC_VIDEO_LABEL_REGEX.matches(s)) {
                 return ""
             }
             // Strip raw video file extensions
@@ -98,7 +101,7 @@ data class VideoItem(
                 .replace(Regex("[@#]\\s*$", RegexOption.MULTILINE), "")
                 .replace(Regex("\\s{2,}"), " ")
                 .trim(' ', '-', '•', '|', ':', '_', '#')
-            return if (MOMEN_LABEL_REGEX.matches(s)) "" else s
+            return if (MOMEN_LABEL_REGEX.matches(s) || GENERIC_VIDEO_LABEL_REGEX.matches(s)) "" else s
         }
 
         fun sanitizeAuthor(raw: String): String {
@@ -173,7 +176,6 @@ data class VideoItem(
             val rawId = firstNonEmptyString(obj, ID_KEYS)
             val id = rawId.ifEmpty { "vid_${url.hashCode()}" }
             val title = firstNonEmptyString(obj, TITLE_KEYS)
-                .ifEmpty { "Video #${fallbackIndex + 1}" }
             val author = firstNonEmptyString(obj, AUTHOR_KEYS)
                 .ifEmpty { if (url.startsWith("content://") || url.startsWith("file://")) "febritok" else "kreator" }
             val thumb = firstNonEmptyString(obj, THUMB_KEYS)

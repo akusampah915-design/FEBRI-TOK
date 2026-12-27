@@ -84,11 +84,13 @@ data class MainUiState(
     val statusMessage: String? = null,
     val cacheSizeBytes: Long = 0L,
     val isMuted: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playbackError: String? = null,
     val activeVideoId: String? = null,
     val targetPageIndex: Int? = null,
+    val pinnedVideoIds: Set<String> = emptySet(),
     // Auth & profile photo
     val authUser: AuthUser? = null,
     val isAuthBusy: Boolean = false,
@@ -185,7 +187,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             googleWebClientId = prefs.googleWebClientId,
             likedIds = prefs.getLikedIds(),
             savedOfflineIds = prefs.getSavedOfflineIds(),
+            pinnedVideoIds = prefs.getPinnedVideoIds(),
             isMuted = prefs.isMuted,
+            playbackSpeed = prefs.playbackSpeed,
             isOnline = NetworkUtils.isOnline(appContext),
             authUser = AuthManager.getCurrentFirebaseUser(appContext) ?: prefs.getAuthUser(),
             isFirebaseConfigured = AuthManager.isFirebaseConfigured(appContext),
@@ -282,6 +286,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = if (prefs.isMuted) 0f else 1f
+                try {
+                    setPlaybackSpeed(prefs.playbackSpeed)
+                } catch (_: Exception) {
+                    setPlaybackSpeed(1.0f)
+                }
                 playWhenReady = false
             }
     }
@@ -1027,6 +1036,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isMuted = next) }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val safeSpeed = speed.takeIf { it in SPEED_OPTIONS } ?: 1.0f
+        prefs.playbackSpeed = safeSpeed
+        try {
+            exoPlayer.setPlaybackSpeed(safeSpeed)
+        } catch (_: Exception) {
+            // Safe guard for older devices/streams
+        }
+        _uiState.update { it.copy(playbackSpeed = safeSpeed) }
+        val label = if (safeSpeed == 1.0f) "1x" else "${safeSpeed.toString().removeSuffix(".0")}x"
+        showMessage("Kecepatan $label")
+    }
+
+    fun cyclePlaybackSpeed() {
+        val current = _uiState.value.playbackSpeed
+        val idx = SPEED_OPTIONS.indexOfFirst { it == current }
+        val next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+        setPlaybackSpeed(next)
+    }
+
+    fun likeVideoFromDoubleTap(video: VideoItem) {
+        if (video.id in _uiState.value.likedIds) return
+        val updated = _uiState.value.likedIds + video.id
+        prefs.setLikedIds(updated)
+        val mergedKnown = mergeVideoLists(listOf(video), _uiState.value.allKnownVideos)
+        if (!video.isLocal) {
+            prefs.saveCachedVideos(mergedKnown.filterNot { it.isLocal })
+        }
+        _uiState.update {
+            it.copy(
+                likedIds = updated,
+                allKnownVideos = mergedKnown
+            )
+        }
+    }
+
+    fun togglePinVideo(video: VideoItem) {
+        val current = _uiState.value.pinnedVideoIds.toMutableSet()
+        val msg = if (current.contains(video.id)) {
+            current.remove(video.id)
+            "Sematan dilepas"
+        } else {
+            if (current.size >= MAX_PINNED_VIDEOS) {
+                showMessage("Maksimal $MAX_PINNED_VIDEOS video disematkan")
+                return
+            }
+            current.add(video.id)
+            "Disematkan di teratas"
+        }
+        prefs.setPinnedVideoIds(current)
+        _uiState.update { it.copy(pinnedVideoIds = current) }
+        showMessage(msg)
+    }
+
     fun toggleLike(video: VideoItem) {
         val updated = _uiState.value.likedIds.toMutableSet()
         if (updated.contains(video.id)) {
@@ -1353,5 +1416,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         exoPlayer.removeListener(playerListener)
         exoPlayer.release()
         super.onCleared()
+    }
+
+    companion object {
+        val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.5f, 2.0f)
+        private const val MAX_PINNED_VIDEOS = 3
     }
 }

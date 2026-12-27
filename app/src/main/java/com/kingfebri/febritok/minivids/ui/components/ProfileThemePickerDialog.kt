@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +89,11 @@ fun ProfileThemePickerDialog(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = if (hasCustomWallpaper) "Latar: Galeri HP" else "Aktif: ${activeTheme.name}",
+                            text = if (hasCustomWallpaper) {
+                                "Latar: Galeri HP"
+                            } else {
+                                "Aktif: ${activeTheme.name} • ${ProfileThemeCatalog.presets.size} tema"
+                            },
                             color = activeTheme.accentSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -108,7 +113,12 @@ fun ProfileThemePickerDialog(
                     }
                 }
 
-                // Instant Random Theme button
+                // Instant Random Theme button with contrast-safe text/icon color
+                val randomBtnFg = if (activeTheme.accentPrimary.luminance() > 0.55f) {
+                    Color(0xFF141418)
+                } else {
+                    Color.White
+                }
                 Button(
                     onClick = onRandomize,
                     colors = ButtonDefaults.buttonColors(containerColor = activeTheme.accentPrimary),
@@ -120,13 +130,13 @@ fun ProfileThemePickerDialog(
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = randomBtnFg,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Acak Tema Sekarang",
-                        color = Color.White,
+                        color = randomBtnFg,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -181,14 +191,14 @@ fun ProfileThemePickerDialog(
                     }
                 }
 
-                // 3-column live Canvas preview grid of all 12 themes
+                // 3-column scrollable live Canvas preview grid of all 29 themes
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp)
+                        .heightIn(max = 320.dp)
                 ) {
                     items(
                         items = ProfileThemeCatalog.presets,
@@ -197,7 +207,7 @@ fun ProfileThemePickerDialog(
                         val isSelected = !hasCustomWallpaper && preset.id == activeTheme.id
                         Box(
                             modifier = Modifier
-                                .aspectRatio(0.82f)
+                                .aspectRatio(0.80f)
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(
                                     width = if (isSelected) 2.dp else 0.8.dp,
@@ -215,11 +225,11 @@ fun ProfileThemePickerDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(34.dp)
+                                    .height(42.dp)
                                     .align(Alignment.BottomCenter)
                                     .background(
                                         Brush.verticalGradient(
-                                            colors = listOf(Color.Transparent, Color(0xCC000000))
+                                            colors = listOf(Color.Transparent, Color(0xDD000000))
                                         )
                                     )
                             )
@@ -246,11 +256,11 @@ fun ProfileThemePickerDialog(
                             Text(
                                 text = preset.name,
                                 color = Color.White,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
