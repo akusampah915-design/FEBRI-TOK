@@ -64,6 +64,18 @@ class AppPreferences(context: Context) {
     val profilePhotoVersion: Long
         get() = prefs.getLong(KEY_PROFILE_PHOTO_VERSION, 0L)
 
+    var coverPhotoPath: String
+        get() = prefs.getString(KEY_COVER_PHOTO_PATH, "").orEmpty()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_COVER_PHOTO_PATH, value)
+                .putLong(KEY_COVER_PHOTO_VERSION, System.currentTimeMillis())
+                .apply()
+        }
+
+    val coverPhotoVersion: Long
+        get() = prefs.getLong(KEY_COVER_PHOTO_VERSION, 0L)
+
     var isMuted: Boolean
         get() = prefs.getBoolean(KEY_MUTED, false)
         set(value) {
@@ -159,6 +171,8 @@ class AppPreferences(context: Context) {
         private const val KEY_GOOGLE_WEB_CLIENT_ID = "google_web_client_id"
         private const val KEY_PROFILE_PHOTO_PATH = "profile_photo_path"
         private const val KEY_PROFILE_PHOTO_VERSION = "profile_photo_version"
+        private const val KEY_COVER_PHOTO_PATH = "cover_photo_path"
+        private const val KEY_COVER_PHOTO_VERSION = "cover_photo_version"
         private const val KEY_MUTED = "is_muted"
         private const val KEY_LIKED_IDS = "liked_video_ids"
         private const val KEY_SAVED_OFFLINE_IDS = "saved_offline_ids"

@@ -95,14 +95,41 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
         }
     }
 
+    // Cover photo picker from phone gallery
+    val coverPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.updateCoverPhoto(uri)
+        }
+    }
+
     val openGalleryVideoPicker = {
-        galleryVideoPicker.launch(arrayOf("video/*"))
+        try {
+            galleryVideoPicker.launch(arrayOf("video/*"))
+        } catch (_: Exception) {
+            transientMessage = "Galeri tidak dapat dibuka"
+        }
     }
 
     val openProfilePhotoPicker = {
-        profilePhotoPicker.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        try {
+            profilePhotoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: Exception) {
+            transientMessage = "Galeri foto tidak dapat dibuka"
+        }
+    }
+
+    val openCoverPhotoPicker = {
+        try {
+            coverPhotoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: Exception) {
+            transientMessage = "Galeri foto tidak dapat dibuka"
+        }
     }
 
     // Pause/resume single ExoPlayer safely with Activity lifecycle
@@ -203,15 +230,17 @@ private fun FebriTokRoot(viewModel: MainViewModel = viewModel()) {
                         ProfileScreen(
                             uiState = uiState,
                             onPickProfilePhoto = openProfilePhotoPicker,
+                            onPickCoverPhoto = openCoverPhotoPicker,
                             onPickGalleryVideo = openGalleryVideoPicker,
                             onSignInWithGoogle = { viewModel.signInWithGoogle(activityContext) },
+                            onToggleFollowCreator = { viewModel.toggleFollowCreator(it) },
                             onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                             onBackFromCreator = {
                                 viewModel.closeCreatorProfileToOwn()
                                 viewModel.selectTab(AppTab.HOME)
                             },
                             onPlayVideo = { viewModel.openVideoInFeed(it) },
-                            onRemoveSavedOrVideo = { viewModel.toggleSaveOffline(it) }
+                            onRemoveVideo = { viewModel.toggleSaveOffline(it) }
                         )
                     }
 

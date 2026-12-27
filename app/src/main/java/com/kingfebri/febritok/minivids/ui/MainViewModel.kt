@@ -94,6 +94,8 @@ data class MainUiState(
     val isGoogleClientIdConfigured: Boolean = false,
     val profilePhotoPath: String = "",
     val profilePhotoVersion: Long = 0L,
+    val coverPhotoPath: String = "",
+    val coverPhotoVersion: Long = 0L,
     val viewedCreatorName: String? = null,
     // Comments state
     val commentsSheetVideo: VideoItem? = null,
@@ -183,7 +185,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.googleWebClientId
             ).isNotEmpty(),
             profilePhotoPath = prefs.profilePhotoPath,
-            profilePhotoVersion = prefs.profilePhotoVersion
+            profilePhotoVersion = prefs.profilePhotoVersion,
+            coverPhotoPath = prefs.coverPhotoPath,
+            coverPhotoVersion = prefs.coverPhotoVersion
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -705,6 +709,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showMessage("Foto profil diperbarui")
             } else {
                 showMessage("Gagal memuat foto terpilih")
+            }
+        }
+    }
+
+    fun updateCoverPhoto(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = ProfilePhotoManager.saveCoverPhoto(appContext, uri)
+            if (savedPath != null) {
+                prefs.coverPhotoPath = savedPath
+                _uiState.update {
+                    it.copy(
+                        coverPhotoPath = savedPath,
+                        coverPhotoVersion = prefs.coverPhotoVersion
+                    )
+                }
+                showMessage("Foto sampul diperbarui")
+            } else {
+                showMessage("Gagal memuat foto sampul")
             }
         }
     }
