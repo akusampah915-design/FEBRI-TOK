@@ -31,13 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,18 +59,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingfebri.febritok.minivids.data.local.ProfilePhotoManager
+import com.kingfebri.febritok.minivids.data.model.VideoEngagementGenerator
 import com.kingfebri.febritok.minivids.data.model.VideoItem
 import com.kingfebri.febritok.minivids.ui.MainUiState
 import com.kingfebri.febritok.minivids.ui.components.ProfileAvatar
@@ -89,7 +93,7 @@ private const val DEFAULT_PROFILE_NAME = "KING FEBRI"
 private const val DEFAULT_PROFILE_HANDLE = "perkedelkrispy"
 private const val DEFAULT_FOLLOWING_LABEL = "0"
 private const val DEFAULT_FOLLOWERS_LABEL = "100jt"
-private const val DEFAULT_LIKES_LABEL = "500.5jt"
+private const val DEFAULT_LIKES_LABEL = "500,4jt"
 
 @Composable
 fun ProfileScreen(
@@ -320,19 +324,19 @@ fun ProfileScreen(
                     }
 
                     // Asymmetric TikTok Reference Header:
-                    // LEFT: KING FEBRI ▼ / @perkedelkrispy / 0 Mengikuti | 100jt Pengikut | 500.5jt Suka
+                    // LEFT: KING FEBRI ▼ / @perkedelkrispy / 0 Mengikuti | 100jt Pengikut | 500,4jt Suka
                     // RIGHT: White speech bubble "Ada cerita?" + circular avatar + cyan "+" badge
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                            .padding(start = 16.dp, end = 14.dp, top = 8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         // Left identity + stats column
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(top = 12.dp, end = 12.dp)
+                                .padding(top = 12.dp, end = 10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -369,10 +373,10 @@ fun ProfileScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Clean 3-stat horizontal row: Mengikuti (0), Pengikut (100jt), Suka (500.5jt)
+                            // Clean 3-stat horizontal row: Mengikuti (0), Pengikut (100jt), Suka (500,4jt)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 ProfileStat(
@@ -397,7 +401,7 @@ fun ProfileScreen(
                         // Right column: white "Ada cerita?" speech bubble overlapping circular avatar + cyan "+" badge
                         Box(
                             modifier = Modifier
-                                .width(100.dp)
+                                .width(98.dp)
                                 .padding(top = 0.dp),
                             contentAlignment = Alignment.TopCenter
                         ) {
@@ -659,6 +663,9 @@ fun ProfileScreen(
                     items = displayedVideos,
                     key = { "${selectedSubTab.name}_${it.id}" }
                 ) { video ->
+                    val viewCountLabel = remember(video.id, video.videoUrl) {
+                        VideoEngagementGenerator.viewsForVideo(video)
+                    }
                     Box(
                         modifier = Modifier
                             .aspectRatio(0.74f)
@@ -671,29 +678,52 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Bottom gradient for crisp icon readability
+                        // Bottom gradient for crisp icon + view count readability
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .height(48.dp)
                                 .align(Alignment.BottomCenter)
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color(0xAA000000))
+                                        colors = listOf(Color.Transparent, Color(0xBF000000))
                                     )
                                 )
                         )
 
-                        // Small subtle play indicator at bottom-left
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Putar",
-                            tint = Color.White,
+                        // Play icon + deterministic per-video view count at bottom-left
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(6.dp)
-                                .size(16.dp)
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 5.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PlayArrow,
+                                contentDescription = "Jumlah tonton",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = viewCountLabel,
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.1).sp,
+                                    shadow = Shadow(
+                                        color = Color(0xDD000000),
+                                        offset = Offset(0f, 1f),
+                                        blurRadius = 3f
+                                    )
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
                         // Delete button only on own local videos
                         if (isOwnProfile && selectedSubTab == ProfileSubTab.FYP && video.isLocal) {
@@ -926,14 +956,20 @@ private fun EditBioDialog(
 @Composable
 private fun ProfileStat(
     value: String,
-    label: String
+    label: String,
+    modifier: Modifier = Modifier
 ) {
-    Column(horizontalAlignment = Alignment.Start) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
             text = value,
             color = Color.White,
-            fontSize = 17.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.2).sp,
+            textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false
         )
@@ -941,6 +977,7 @@ private fun ProfileStat(
             text = label,
             color = MiniVidsColors.TextSecondary,
             fontSize = 11.sp,
+            textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false
         )

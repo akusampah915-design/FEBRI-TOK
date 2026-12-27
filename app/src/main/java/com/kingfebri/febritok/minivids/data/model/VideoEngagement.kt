@@ -58,4 +58,35 @@ object VideoEngagementGenerator {
     fun formatDotCount(count: Int): String {
         return dotFormat.format(count.coerceAtLeast(0))
     }
+
+    /**
+     * Generates a deterministic, persistent view count label per video ID + URL
+     * using compact Indonesian formats (e.g. "10jt", "2jt", "500rb", "1,4jt").
+     */
+    fun viewsForVideo(video: VideoItem): String {
+        val seed = ("${video.id}|${video.videoUrl}|views").hashCode().toLong() xor 0x3C6E_F372L
+        val rng = Random(seed)
+        val rawViews = when (rng.nextInt(10)) {
+            in 0..2 -> (120L + rng.nextInt(860)) * 1_000L                 // 120rb .. 980rb (e.g. "500rb")
+            in 3..6 -> {
+                if (rng.nextBoolean()) {
+                    (1L + rng.nextInt(9)) * 1_000_000L                     // 1jt .. 9jt (e.g. "2jt")
+                } else {
+                    1_000_000L + (rng.nextInt(89) * 100_000L)              // 1,0jt .. 9,8jt
+                }
+            }
+            else -> (10L + rng.nextInt(39)) * 1_000_000L                   // 10jt .. 48jt (e.g. "10jt")
+        }
+        return formatCompactViews(rawViews)
+    }
+
+    fun formatCompactViews(count: Long): String {
+        val safe = count.coerceAtLeast(0L)
+        return when {
+            safe >= 10_000_000L -> "${safe / 1_000_000L}jt"
+            safe >= 1_000_000L -> "${oneDecimalFormat.format(safe / 1_000_000.0)}jt"
+            safe >= 1_000L -> "${safe / 1_000L}rb"
+            else -> dotFormat.format(safe)
+        }
+    }
 }
