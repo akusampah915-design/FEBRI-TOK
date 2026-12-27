@@ -120,11 +120,10 @@ data class MainUiState(
         get() = allKnownVideos.filter { it.id in likedIds }
 
     val ownProfileName: String
-        get() = authUser?.displayName?.takeIf { it.isNotBlank() } ?: "KING FEBRI"
+        get() = "KING FEBRI"
 
     val ownHandle: String
-        get() = authUser?.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-            ?: "kingfebri"
+        get() = "perkedelkrispy"
 
     val hasActiveSources: Boolean
         get() = feedSources.any { it.enabled }
@@ -647,7 +646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     VideoItem(
                         id = "gal_${uri.toString().hashCode()}",
-                        title = if (uris.size > 1) "Momen ${idx + 1}" else "FEBRI TOK",
+                        title = "",
                         author = authorName,
                         videoUrl = uri.toString(),
                         tag = "fyp",

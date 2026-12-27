@@ -72,6 +72,9 @@ data class VideoItem(
         private val TECH_WORD_REGEX = Regex(
             "(?i)\\b(lokal\\s*hp|local\\s*video|video\\s*lokal|memori\\s*hp|file\\s*lokal|lokal)\\b"
         )
+        private val MOMEN_LABEL_REGEX = Regex(
+            "(?i)^momen(\\s+\\d+)?\\s*$"
+        )
 
         fun sanitizeTitle(raw: String): String {
             var s = raw.trim()
@@ -80,6 +83,10 @@ data class VideoItem(
             if (s.startsWith("content://") || s.startsWith("file://") ||
                 s.startsWith("/storage/") || s.startsWith("/sdcard/")
             ) {
+                return ""
+            }
+            // Hide auto-generated "Momen 1", "Momen 2", etc.
+            if (MOMEN_LABEL_REGEX.matches(s)) {
                 return ""
             }
             // Strip raw video file extensions
@@ -91,7 +98,7 @@ data class VideoItem(
                 .replace(Regex("[@#]\\s*$", RegexOption.MULTILINE), "")
                 .replace(Regex("\\s{2,}"), " ")
                 .trim(' ', '-', '•', '|', ':', '_', '#')
-            return s
+            return if (MOMEN_LABEL_REGEX.matches(s)) "" else s
         }
 
         fun sanitizeAuthor(raw: String): String {
